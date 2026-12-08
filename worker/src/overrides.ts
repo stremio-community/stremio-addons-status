@@ -155,6 +155,11 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
       { type: "movie", id: "tt0468569" },
     ],
   },
+  "757fb71e-cecd-4920-9075-3a3bb5d4df43": {
+    name: "StreamX",
+    // An install its developer made for this probe, without a debrid key; the bare URL answers only a notice to configure.
+    testConfig: "stremio-addons_u_102146ed16b3f906fbb5",
+  },
   "72f03433-11a9-4d1f-aad9-9993f467c191": {
     name: "TR Altyazı",
     testIds: [
