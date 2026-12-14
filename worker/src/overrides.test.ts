@@ -41,6 +41,19 @@ describe("testIds", () => {
     expect(ids).toContain("tt0280249");
     expect(ids).not.toContain("tt0088509");
   });
+
+  it("names anime of each type Nika streams, since it answers live-action titles with an anime-only notice", () => {
+    const ids = overrideFor("3d425d49-af66-4991-bef2-d369c1a5862a")?.testIds;
+    expect(ids).toContainEqual({ type: "movie", id: "tt0245429" });
+    expect(ids).toContainEqual({ type: "series", id: "tt2560140" });
+  });
+
+  it("names object shows for Object Shows, whose manifest has no catalog or prefix to tell its topic", () => {
+    expect(overrideFor("a4927330-fdea-44ea-98ba-8d3962ad211d")?.testIds).toContainEqual({
+      type: "series",
+      id: "tt5747554",
+    });
+  });
 });
 
 describe("probeBaseUrl", () => {
