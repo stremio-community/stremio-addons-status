@@ -26,7 +26,7 @@ export interface AddonOverride {
   translatesSubtitles?: string;
   /** The addon answers the same streams for every title by design (a status board), so a stream repeated across titles isn't a placeholder; the value says why. */
   sameStreamsForEveryTitle?: string;
-  /** The addon's streams are optional or empty by design, though nothing in its manifest or listing says so, so empty streams for its own IMDb titles judge it on its catalogs; its value is the reason shown on the status page. */
+  /** The addon's streams are optional or empty by design, though nothing in its manifest or listing says so, so empty streams for its own IMDb or TMDB titles judge it on its catalogs; its value is the reason shown on the status page. */
   streamsOptional?: string;
 }
 
@@ -202,6 +202,11 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
       { type: "series", id: "tt5747554" }, // Battle for Dream Island
       { type: "series", id: "tt3822326" }, // Inanimate Insanity
     ],
+  },
+  "e4a942ad-9c11-4676-9ee1-dd4f6d9afc8b": {
+    name: "Pinoy Movies",
+    // Its live manifest declares a stream resource that answers `[]` for every ID, as its sibling Peenoise build does, whose homepage says it hosts no media.
+    streamsOptional: "listed with catalogs and metadata only",
   },
 };
 
