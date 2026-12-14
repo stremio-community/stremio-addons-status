@@ -1715,6 +1715,22 @@ describe("probe catalog addons whose streams are empty for their own titles", ()
     expect(r.detail.primary).toBe("catalog");
   });
 
+  it("judges it on its catalogs whichever of its IMDb and TMDB titles it tries (Indian Regional Catalog)", async () => {
+    const m = ttCatalogAddon({
+      behaviorHints: { configurable: true },
+      idPrefixes: ["tt", "tmdb:"],
+    });
+    const metas = ["tt1", "tmdb:2", "tt3"].map((id) => ({ id, type: "movie", name: id }));
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      ["/catalog/movie/top.json", { status: 200, data: { metas } }],
+      ["/stream/movie/", { status: 200, data: { streams: [] } }],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.primary).toBe("catalog");
+  });
+
   it("judges it on its catalogs when its description calls it a catalog add-on (Indian Regional Catalog)", async () => {
     const r = await probe(
       ttCatalogAddon({
@@ -2730,6 +2746,63 @@ describe("probe several titles per type", () => {
         { label: "Also tried", value: "/stream/movie/tubi:605225.json (own catalog) · no streams" },
       ]),
     );
+  });
+
+  it("takes one title from each catalog in turn, so one broadcaster's catalog can't use up the tries (Israel TV)", async () => {
+    const m = addon({
+      types: ["movie"],
+      resources: ["catalog", "stream"],
+      idPrefixes: ["iltv_"],
+      catalogs: [
+        { type: "movie", id: "iltv_keshet12", name: "Keshet 12" },
+        { type: "movie", id: "iltv_reshet13", name: "Reshet 13" },
+      ],
+    });
+    const metas = (ids: string[]) => ({
+      status: 200,
+      data: { metas: ids.map((id) => ({ id, type: "movie", name: id })) },
+    });
+    const asked: string[] = [];
+    const route = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      ["/catalog/movie/iltv_keshet12.json", metas(["iltv_mako_1", "iltv_mako_2", "iltv_mako_3"])],
+      ["/catalog/movie/iltv_reshet13.json", metas(["iltv_reshet_1", "iltv_reshet_2"])],
+      ["/stream/movie/iltv_reshet_1.json", { status: 200, data: { streams: [PLAYABLE] } }],
+      ["/stream/movie/", { status: 200, data: { streams: [] } }],
+    ]);
+    router = (url) => {
+      if (url.includes("/stream/")) asked.push(url.slice(url.lastIndexOf("/") + 1));
+      return route(url);
+    };
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(asked).toEqual(["iltv_mako_1.json", "iltv_reshet_1.json"]);
+  });
+
+  it("spreads the titles it takes from one catalog through it", async () => {
+    const m = addon({
+      types: ["movie"],
+      resources: ["catalog", "stream"],
+      idPrefixes: ["own:"],
+      catalogs: [{ type: "movie", id: "all", name: "All" }],
+    });
+    const ids = Array.from({ length: 9 }, (_, i) => `own:${i}`);
+    const asked: string[] = [];
+    const route = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      [
+        "/catalog/movie/all.json",
+        { status: 200, data: { metas: ids.map((id) => ({ id, type: "movie", name: id })) } },
+      ],
+      ["/stream/movie/", { status: 200, data: { streams: [] } }],
+    ]);
+    router = (url) => {
+      if (url.includes("/stream/")) asked.push(url.slice(url.lastIndexOf("/") + 1));
+      return route(url);
+    };
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(asked).toEqual(["own:0.json", "own:3.json", "own:6.json"]);
   });
 
   it("stops at three stream requests per type and says how many IDs it tried", async () => {
@@ -3902,6 +3975,29 @@ describe("probe stream URL checks", () => {
     // Only the first two URLs of each title, and a second title before giving up.
     expect(checked).toHaveLength(4);
     expect(JSON.stringify(r)).not.toContain("secret");
+  });
+
+  it("doesn't count a second title dead on an already dead host as a further proof (Greek TV)", async () => {
+    const ert = { verdict: "dead", outcome: "HTTP 410 text/html" } as const;
+    urlcheckMock.checkUrl = verdictOf({ "ert.test": ert });
+    const r = await probeTv(["grtv_ERT1", "grtv_ERT2", "grtv_SKAI"], (id) => [
+      { title: id, url: `https://${id === "grtv_SKAI" ? "skai" : "ert"}.test/${id}.m3u8` },
+    ]);
+    expect(r.success).toBe(true);
+    expect(streamOf(r)?.summary).toBe("tv 1 playable of 1");
+    expect(streamOf(r)?.details).toContainEqual({
+      label: "Also tried",
+      value: "/stream/tv/grtv_ERT2.json (own catalog) · 1 of 1 URLs dead",
+    });
+  });
+
+  it("is still DOWN when every title tried is dead on one host", async () => {
+    urlcheckMock.checkUrl = verdictOf({ "ert.test": NXDOMAIN });
+    const r = await probeTv(["a", "b", "c", "d"], (id) => [
+      { title: id, url: `https://ert.test/${id}.m3u8` },
+    ]);
+    expect(r.success).toBe(false);
+    expect(streamOf(r)?.summary).toBe("tv 1 of 1 URLs dead (3 IDs)");
   });
 
   it("tries another title when one title's URLs are dead, and passes on one that plays (a removed file)", async () => {
