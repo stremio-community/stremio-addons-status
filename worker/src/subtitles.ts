@@ -91,7 +91,10 @@ interface Notice {
 }
 
 interface Entry {
+  /** The file itself: for a URL on Stremio's local server, the one it fetches. */
   url: string;
+  /** Listed through Stremio's local server. */
+  local: boolean;
   lang: string;
   /** Its ID, label, language and URL path, which say whether fetching it would generate it. */
   wording: string;
@@ -114,6 +117,19 @@ function text(v: unknown): string {
  */
 function isLanguage(lang: string): boolean {
   return /^\p{L}/u.test(lang) && !/[:!?=@<>{}[\]\\|]/.test(lang);
+}
+
+/**
+ * The file a URL on Stremio's local streaming server converts (`http://127.0.0.1:11470/subtitles.vtt?from=<url>`), as the addon SDK docs suggest for fixing encodings.
+ * The player's own machine fetches it, so it is the file that has to load.
+ */
+function localServerSource(url: string): string | undefined {
+  const u = URL.parse(url);
+  if (!u || u.protocol !== "http:" || u.port !== "11470") return undefined;
+  if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return undefined;
+  if (!/^\/subtitles\.\w+$/.test(u.pathname)) return undefined;
+  const from = URL.parse(u.searchParams.get("from") ?? "");
+  return from?.protocol === "http:" || from?.protocol === "https:" ? from.href : undefined;
 }
 
 function isFetchableUrl(url: string): boolean {
@@ -154,7 +170,9 @@ export function judgeEntries(subtitles: readonly unknown[]): Entries {
   let unusable = 0;
   for (const s of subtitles) {
     const o = (s && typeof s === "object" ? s : {}) as Record<string, unknown>;
-    const [id, lang, url] = [text(o.id), text(o.lang), text(o.url)];
+    const [id, lang, listed] = [text(o.id), text(o.lang), text(o.url)];
+    const source = localServerSource(listed);
+    const url = source ?? listed;
     const label = text(o.label) || text(o.title) || text(o.name);
     const file = fileNameOf(url);
     const notice = placeholderMeta({ id, name: [label, lang, file].filter(Boolean).join(" · ") });
@@ -162,7 +180,12 @@ export function judgeEntries(subtitles: readonly unknown[]): Entries {
       const shown = label || (isLanguage(lang) ? "" : lang) || file || id;
       notices.push({ placeholder: notice.placeholder, label: shown });
     } else if (isFetchableUrl(url) && isLanguage(lang)) {
-      real.push({ url, lang, wording: [id, label, lang, pathOf(url)].join(" ") });
+      real.push({
+        url,
+        local: source !== undefined,
+        lang,
+        wording: [id, label, lang, pathOf(url)].join(" "),
+      });
     } else {
       unusable++;
     }
@@ -510,6 +533,7 @@ async function sampleFile(
   }
   const host = URL.parse(entry.url)?.hostname ?? "?";
   const own = host === addonHost;
+  const shown = entry.local ? `${host} via Stremio's local server` : host;
   try {
     const sample = await getSample(entry.url, config.timeouts.meta, MAX_SAMPLE_BYTES);
     const failed = sample.status < 200 || sample.status >= 300;
@@ -523,7 +547,7 @@ async function sampleFile(
         : judgeFile(sample, entry.lang);
     const last = sample.attempts.at(-1);
     const via = last ? `${last.route} · HTTP ${sample.status} · ` : "";
-    return { verdict, row: { label: "File", value: `${host} · ${via}${fileOutcome(verdict)}` } };
+    return { verdict, row: { label: "File", value: `${shown} · ${via}${fileOutcome(verdict)}` } };
   } catch (e) {
     const { summary, reason } = describeRequestError(e);
     const attempts = attemptsOf(e);
@@ -536,7 +560,7 @@ async function sampleFile(
       : { kind: "unchecked", reason: `file unreachable: ${reason}` };
     return {
       verdict,
-      row: { label: "File", value: `${host} · ${attempts.at(-1)?.error ?? "unreachable"}` },
+      row: { label: "File", value: `${shown} · ${attempts.at(-1)?.error ?? "unreachable"}` },
     };
   }
 }

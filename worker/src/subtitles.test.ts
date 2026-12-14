@@ -272,9 +272,24 @@ describe("judgeEntries", () => {
     expect(e.real).toHaveLength(1);
   });
 
-  it("counts a file on a host no client can reach as unusable (yifysubtitles)", () => {
+  it("counts a file on a host no client can reach as unusable", () => {
     const e = judgeEntries([{ id: "1", lang: "eng", url: "http://127.0.0.1:3000/sub/1.srt" }]);
     expect(e).toEqual({ real: [], notices: [], unusable: 1 });
+  });
+
+  it("judges a file listed through Stremio's local server by the file it fetches (yifysubtitles)", () => {
+    const from = "https://yifysubtitles.test/subtitle/inception-2010-english-yify-392191.zip";
+    const e = judgeEntries([
+      {
+        id: "tt1375666_english_0",
+        lang: "eng",
+        url: `http://127.0.0.1:11470/subtitles.vtt?from=${encodeURIComponent(from)}`,
+      },
+      { id: "1", lang: "eng", url: "http://127.0.0.1:11470/subtitles.vtt?from=C%3A%5Csub.srt" },
+      { id: "2", lang: "eng", url: "http://127.0.0.1:11470/proxy/d=x/sub.srt" },
+    ]);
+    expect(e.real).toMatchObject([{ url: from, local: true, lang: "eng" }]);
+    expect(e.unusable).toBe(2);
   });
 
   it("counts entries Stremio can't use: no url, or a language that isn't a code (GTSubs' info:<lang>)", () => {
@@ -658,7 +673,37 @@ describe("checkSubtitles", () => {
     expect(c?.result).toMatchObject({ ok: true, summary: "movie 0 found (3 titles)" });
   });
 
-  it("goes down when the titles its override names list only files no client can reach (yifysubtitles)", async () => {
+  it("passes files listed through Stremio's local server on a third-party host that challenges the worker (yifysubtitles)", async () => {
+    const from = (i: number) =>
+      `https://yifysubtitles.test/subtitle/inception-2010-english-yify-${i}.zip`;
+    const local = Array.from({ length: 147 }, (_, i) => ({
+      id: `tt1375666_english_${i}`,
+      lang: "eng",
+      url: `http://127.0.0.1:11470/subtitles.vtt?from=${encodeURIComponent(from(i))}`,
+    }));
+    h.listings.set(INCEPTION_EXTRA, subs(local));
+    h.files.set(from(0), { status: 403, bytes: enc("<!DOCTYPE html>"), contentType: "text/html" });
+    const c = await checkSubtitles(BASE, [{ ...INCEPTION, curated: true }], options);
+    expect(c?.verdict).toEqual({ kind: "content" });
+    expect(c?.result.summary).toBe("movie 147 found");
+    expect(h.sampled).toEqual([from(0)]);
+    expect(c?.result.details).toContainEqual({
+      label: "File",
+      value: "yifysubtitles.test via Stremio's local server · direct · HTTP 403 · not checked",
+    });
+  });
+
+  it("fails a title whose own file, listed through Stremio's local server, it can't serve", async () => {
+    const from = `${BASE}/srt/DAA938490D2F8`;
+    const url = `http://127.0.0.1:11470/subtitles.vtt?from=${encodeURIComponent(from)}`;
+    h.listings.set(INCEPTION_EXTRA, subs([{ id: "1", lang: "heb", url }]));
+    h.files.set(from, { status: 504, bytes: enc("Gateway Timeout") });
+    const c = await checkSubtitles(BASE, [INCEPTION], options);
+    expect(c?.verdict).toEqual({ kind: "down" });
+    expect(c?.result.summary).toBe("movie file HTTP 504");
+  });
+
+  it("goes down when the titles its override names list only files no client can reach", async () => {
     const local = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
         id: String(i),
