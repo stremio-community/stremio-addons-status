@@ -4,11 +4,13 @@ import { buildEndpoints, writeConfig, pushResult, type EndpointDescriptor } from
 import { probe } from "./probe.js";
 import { resetCycle } from "./idsources.js";
 import { mapLimit } from "./concurrency.js";
+import { ProbeSchedule } from "./schedule.js";
 import { errMsg, nextSlotAfter, sleep } from "./utils.js";
 import { logger } from "./logger.js";
 import type { ProbeResult } from "./types.js";
 
 let endpoints: EndpointDescriptor[] = [];
+const schedule = new ProbeSchedule();
 
 async function refreshList(): Promise<void> {
   const addons = await fetchAllAddons();
@@ -28,8 +30,9 @@ async function runCycle(): Promise<void> {
   let down = 0;
   let pushErrors = 0;
 
-  await mapLimit(endpoints, config.concurrency, async (ep) => {
+  await mapLimit(schedule.order(endpoints), config.concurrency, async (ep) => {
     const log = logger.child({ addon: ep.addon.slug });
+    const probeStarted = Date.now();
     let r: ProbeResult;
     try {
       r = await probe(ep.addon);
@@ -48,6 +51,7 @@ async function runCycle(): Promise<void> {
         },
       };
     }
+    schedule.record(ep.key, Date.now() - probeStarted);
     if (r.success) up++;
     else down++;
 
