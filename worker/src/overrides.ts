@@ -107,6 +107,11 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
     name: "Pina Preload",
     needsConfig: "preloads episodes only into the user's own debrid account",
   },
+  "f7040460-5276-4f38-98f3-0e590b8c0f21": {
+    name: "Nebula Sports",
+    // Its listed shared manifest says it ended, which reads as an error, though anyone can make a working private one without an account or payment.
+    needsConfig: "streams need a free private manifest from its configure page",
+  },
   "74cfec2c-fc0c-4d24-89cd-b60985a9d99c": {
     name: "40th PROJECT",
     // Dragon Ball's other IMDb ID, tt0088509, has only season-0 episodes on Cinemeta, so Stremio would request a special neither addon has.

@@ -40,6 +40,12 @@ describe("needsConfig pins", () => {
       /wraps no addons/,
     );
   });
+
+  it("pins Nebula Sports, whose shared manifest ended in favour of free private ones", () => {
+    expect(overrideFor("f7040460-5276-4f38-98f3-0e590b8c0f21")?.needsConfig).toMatch(
+      /free private manifest/,
+    );
+  });
 });
 
 describe("testIds", () => {
