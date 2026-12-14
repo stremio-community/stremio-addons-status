@@ -99,6 +99,10 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
     name: "M_Rulz Scraper (Telugu)",
     needsConfig: "routes exist only under a personal token",
   },
+  "a0b1a7cf-5cbf-45be-bd9c-175ee0497897": {
+    name: "Pina Preload",
+    needsConfig: "preloads episodes only into the user's own debrid account",
+  },
   "74cfec2c-fc0c-4d24-89cd-b60985a9d99c": {
     name: "40th PROJECT",
     // Dragon Ball's other IMDb ID, tt0088509, has only season-0 episodes on Cinemeta, so Stremio would request a special neither addon has.

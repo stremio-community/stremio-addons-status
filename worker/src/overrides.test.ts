@@ -30,6 +30,10 @@ describe("needsConfig pins", () => {
       /Watchario account/,
     );
   });
+
+  it("pins Pina Preload, which answers nothing without the user's debrid key", () => {
+    expect(overrideFor("a0b1a7cf-5cbf-45be-bd9c-175ee0497897")?.needsConfig).toMatch(/debrid/);
+  });
 });
 
 describe("testIds", () => {
