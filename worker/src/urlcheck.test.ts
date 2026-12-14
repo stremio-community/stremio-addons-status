@@ -263,6 +263,18 @@ describe("checkUrl", () => {
     expect(h.state.requests.map((r) => r.route)).toEqual(["WARP"]);
   });
 
+  it("calls a host under the reserved .invalid TLD dead without a request (WebStreamrMBG's MediaFlow placeholder)", async () => {
+    h.state.handler = () =>
+      Object.assign(new TypeError("fetch failed"), { cause: new Error("Socks5 proxy error") });
+    expect(await plain("https://mfp.invalid/extractor/video?host=VixCloud")).toEqual({
+      host: "mfp.invalid",
+      verdict: "dead",
+      outcome: "NXDOMAIN",
+    });
+    expect(h.state.lookups).toEqual([]);
+    expect(h.state.requests).toEqual([]);
+  });
+
   it("believes WARP over a local resolver that hides a host", async () => {
     h.state.missingHosts.add("blocked-by-isp.test");
     expect((await plain("https://blocked-by-isp.test/a.mp4")).verdict).toBe("playable");

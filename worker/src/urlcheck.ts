@@ -357,6 +357,8 @@ const VERDICT_RANK: Record<UrlVerdict, number> = {
  */
 export async function checkUrl({ url, headers }: UrlToCheck, now = Date.now()): Promise<UrlCheck> {
   const host = URL.parse(url)?.hostname ?? "";
+  // RFC 6761 reserves `.invalid` to never resolve, so neither a slow resolver nor a vague proxy error may leave it unverifiable.
+  if (/\.invalid\.?$/i.test(host)) return { host, verdict: "dead", outcome: "NXDOMAIN" };
   const missing = await hostMissing(host);
   const results: Array<Omit<UrlCheck, "host">> = [];
   for (const route of availableRoutes()) {
