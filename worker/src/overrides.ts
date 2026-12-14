@@ -186,6 +186,23 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
     name: "One Pace PT-BR Subs",
     testIds: [{ type: "series", id: "RO_1" }],
   },
+  "3d425d49-af66-4991-bef2-d369c1a5862a": {
+    name: "Nika",
+    // It serves only anime, but declares general prefixes like `tmdb:` beside `kitsu:`, so the live-action titles rank first and get a notice that it is anime-only.
+    testIds: [
+      { type: "movie", id: "tt0245429" }, // Spirited Away
+      { type: "movie", id: "tt5311514" }, // Your Name
+      { type: "series", id: "tt2560140" }, // Attack on Titan
+      { type: "series", id: "tt0877057" }, // Death Note
+    ],
+  },
+  "a4927330-fdea-44ea-98ba-8d3962ad211d": {
+    name: "Object Shows",
+    testIds: [
+      { type: "series", id: "tt5747554" }, // Battle for Dream Island
+      { type: "series", id: "tt3822326" }, // Inanimate Insanity
+    ],
+  },
 };
 
 export function overrideFor(uuid: string): AddonOverride | undefined {
