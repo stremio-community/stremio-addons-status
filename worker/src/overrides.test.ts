@@ -34,6 +34,12 @@ describe("needsConfig pins", () => {
   it("pins Pina Preload, which answers nothing without the user's debrid key", () => {
     expect(overrideFor("a0b1a7cf-5cbf-45be-bd9c-175ee0497897")?.needsConfig).toMatch(/debrid/);
   });
+
+  it("pins TOP Posters Addon Wrapper, whose listed install wraps no addons", () => {
+    expect(overrideFor("953cc0f0-6d7e-4141-bd3c-0a32f48571c8")?.needsConfig).toMatch(
+      /wraps no addons/,
+    );
+  });
 });
 
 describe("testIds", () => {
