@@ -3498,7 +3498,7 @@ describe("probe transport", () => {
     }
   });
 
-  it("reports a stream request rate limited on every route as rate limited", async () => {
+  it("leaves an addon rate limited on every route unchecked, not DOWN (TorrentsDB)", async () => {
     const m = scraperAddon();
     borrowMovie();
     router = routes([
@@ -3506,10 +3506,112 @@ describe("probe transport", () => {
       ["/stream/movie/tt0111161.json", { status: 429, data: undefined }],
     ]);
     const r = await probe(m);
-    expect(r.success).toBe(false);
+    expect(r.success).toBe(true);
+    expect(r.detail.mode).toBe("liveness-only");
+    expect(r.detail.skipReason).toBe("rate limited");
     expect(r.detail.perResource.find((p) => p.resource === "stream")?.summary).toBe(
       "movie rate limited",
     );
+  });
+
+  it("stops requesting streams once one is rate limited, so the probe doesn't renew the limit", async () => {
+    const m = addon({
+      types: ["movie", "series"],
+      resources: [{ name: "stream", types: ["movie", "series"], idPrefixes: ["tt"] }],
+    });
+    idsourcesMock.hasSourceFor = () => true;
+    idsourcesMock.candidatesFor = async () => [
+      { type: "movie", id: "tt1" },
+      { type: "movie", id: "tt2" },
+      { type: "movie", id: "tt3" },
+      { type: "series", id: "tt4", episodeId: "tt4:1:1" },
+      { type: "series", id: "tt5", episodeId: "tt5:1:1" },
+    ];
+    const streams: string[] = [];
+    router = (url) => {
+      if (url.includes("/stream/")) {
+        streams.push(url);
+        return { status: 429, data: { err: "Too many requests. Try again later." } };
+      }
+      return routes([["/manifest.json", manifestOk(m.manifest)]])(url);
+    };
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.skipReason).toBe("rate limited");
+    // Movie and series are probed side by side, so each may have one request in flight.
+    expect(streams.length).toBeLessThanOrEqual(2);
+  });
+
+  it("names a type left untried by the rate limit", async () => {
+    const m = addon({
+      types: ["movie", "series"],
+      resources: [{ name: "stream", types: ["movie", "series"], idPrefixes: ["tt"] }],
+      catalogs: [
+        { type: "movie", id: "top", name: "Top" },
+        { type: "series", id: "top", name: "Top" },
+      ],
+    });
+    idsourcesMock.hasSourceFor = () => true;
+    idsourcesMock.candidatesFor = async () => [{ type: "series", id: "tt4", episodeId: "tt4:1:1" }];
+    const streams: string[] = [];
+    const answer = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      ["/catalog/movie/top.json", { status: 200, data: { metas: [{ id: "tt1", type: "movie" }] } }],
+      ["/catalog/series/top.json", { status: 200, data: { metas: [] } }],
+      ["/stream/", { status: 429, data: undefined }],
+    ]);
+    router = (url) => {
+      if (url.includes("/stream/")) streams.push(url);
+      return answer(url);
+    };
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(streams).toEqual([`${BASE}/stream/movie/tt1.json`]);
+    expect(r.detail.perResource.find((p) => p.resource === "stream")?.summary).toBe(
+      "movie rate limited · series not tried, rate limited",
+    );
+  });
+
+  it("stays DOWN when a title's stream URLs proved dead beside a rate-limited one", async () => {
+    const m = scraperAddon();
+    idsourcesMock.hasSourceFor = () => true;
+    idsourcesMock.candidatesFor = async () => [
+      { type: "movie", id: "tt1" },
+      { type: "movie", id: "tt2" },
+    ];
+    urlcheckMock.checkUrl = async (u) => ({
+      host: new URL(u.url).hostname,
+      verdict: "dead",
+      outcome: "HTTP 404",
+    });
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      ["/stream/movie/tt1.json", { status: 200, data: { streams: [PLAYABLE] } }],
+      ["/stream/movie/tt2.json", { status: 429, data: undefined }],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(r.detail.mode).toBe("content");
+  });
+
+  it("passes on the content one type found before another was rate limited", async () => {
+    const m = addon({
+      types: ["movie", "series"],
+      resources: [{ name: "stream", types: ["movie", "series"], idPrefixes: ["tt"] }],
+    });
+    idsourcesMock.hasSourceFor = () => true;
+    idsourcesMock.candidatesFor = async () => [
+      { type: "movie", id: "tt1" },
+      { type: "series", id: "tt4", episodeId: "tt4:1:1" },
+    ];
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      ["/stream/movie/tt1.json", { status: 200, data: { streams: [PLAYABLE] } }],
+      ["/stream/series/", { status: 429, data: undefined }],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.mode).toBe("content");
   });
 
   it("reports a stream request that timed out on every try as timed out (Hellspy)", async () => {

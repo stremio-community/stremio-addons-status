@@ -525,6 +525,8 @@ interface StreamCheckResult {
   details: DetailRow[];
   /** Unset when the request threw. */
   answeredInMs?: number;
+  /** The best answer was HTTP 429, so the addon's rate limiter answered rather than the addon. */
+  rateLimited?: boolean;
 }
 
 /**
@@ -593,7 +595,8 @@ function judgeStreamFetch(
   }
   if (!isOkStatus(f.answer.status)) {
     const { summary, reason } = describeStatus(f.answer);
-    return { ...failed, summary, details: rows(reason) };
+    const rateLimited = f.answer.status === 429;
+    return { ...failed, summary, details: rows(reason), ...(rateLimited ? { rateLimited } : {}) };
   }
   if (f.parseError) {
     return { ...failed, summary: describeParseError(f.parseError).summary, details: rows() };
@@ -800,11 +803,13 @@ function settles(check: StreamCheckResult): boolean {
 }
 
 type StreamVerdict =
-  { kind: "content" | "links" | "down" } | { kind: "needs-config" | "error"; reason: string };
+  | { kind: "content" | "links" | "down" | "rate-limited" }
+  | { kind: "needs-config" | "error"; reason: string };
 
 /**
  * Any target with real content passes; an addon answering only real links is a link/info addon and passes too, unless its playable streams proved dead.
  * Otherwise its notices decide: an error notice is DOWN with the notice as the reason, a plea to configure is needs-config.
+ * Without either, a rate-limited target leaves the addon unchecked: the titles it never answered may have played.
  */
 function streamVerdict(checks: StreamCheckResult[]): StreamVerdict {
   if (checks.some((c) => c.outcome === "content")) return { kind: "content" };
@@ -819,6 +824,7 @@ function streamVerdict(checks: StreamCheckResult[]): StreamVerdict {
   const notice = strongestPlaceholder(checks.flatMap((c) => c.notice ?? []));
   if (notice?.placeholder === "error") return { kind: "error", reason: notice.label };
   if (notice?.placeholder === "needs-config") return { kind: "needs-config", reason: notice.label };
+  if (checks.some((c) => c.rateLimited)) return { kind: "rate-limited" };
   return { kind: "down" };
 }
 
@@ -972,6 +978,8 @@ interface ProbeContext {
   unanswered: number;
   /** Set once a stream request timed out on any route: retrying later ones would mostly double the wait on an addon that hangs. */
   streamTimedOut: boolean;
+  /** Set once a stream request was rate limited, which ends the probe's stream requests: each further one would renew the limit. */
+  rateLimited: boolean;
   /** Asked at most once per probe, of the first target that needs it. */
   negativeControl(f: StreamFetch): Promise<Templated | undefined>;
   /** The page the negative control's answer links to, opened at most once per probe. */
@@ -1178,7 +1186,8 @@ async function tryCandidates(
   const exhausted = () =>
     p.settled ||
     p.fetches.length >= MAX_STREAM_REQUESTS_PER_TYPE ||
-    ctx.unanswered >= MAX_UNANSWERED_STREAM_REQUESTS;
+    ctx.unanswered >= MAX_UNANSWERED_STREAM_REQUESTS ||
+    ctx.rateLimited;
   if (exhausted()) return;
   for await (const c of candidates) {
     if (exhausted()) return;
@@ -1198,6 +1207,7 @@ async function tryCandidates(
     const f = await fetchStream(ctx, target);
     p.fetches.push(f);
     if (f.status === undefined) ctx.unanswered++;
+    if (f.status === 429) ctx.rateLimited = true;
     if (f.attempts.some((a) => a.timedOut)) ctx.streamTimedOut = true;
     let check = judgeStreamFetch(f, NO_REPEATS, ctx.configurable);
     if (check.outcome === "content" || check.outcome === "links") {
@@ -1351,14 +1361,16 @@ function typeProbeRow(p: TypeProbe, checkOf: Map<StreamFetch, StreamCheckResult>
   };
 }
 
-function missingTypeRow(p: TypeProbe): StreamRow {
+function missingTypeRow(p: TypeProbe, rateLimited: boolean): StreamRow {
   const reason = p.notCataloged
     ? "not in own catalogs"
-    : p.skips.has("no-episode")
-      ? "no episode ID"
-      : p.skips.has("out-of-scope")
-        ? "no ID in stream scope"
-        : "no test ID source";
+    : rateLimited
+      ? "not tried, rate limited"
+      : p.skips.has("no-episode")
+        ? "no episode ID"
+        : p.skips.has("out-of-scope")
+          ? "no ID in stream scope"
+          : "no test ID source";
   const why = p.notCataloged ? `the addon's own catalogs list other types only` : reason;
   return {
     label: p.type!,
@@ -1616,6 +1628,7 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
       requested: new Set(),
       unanswered: 0,
       streamTimedOut: false,
+      rateLimited: false,
       negativeControl: (f) => (negative ??= askNegativeControl(ctx, f)),
       negativeLinkPage: (t) =>
         (negativePage ??=
@@ -1802,7 +1815,9 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
       const targetedMode = targeted.some((p) => p.fetches.length > 0);
       const rows = probes.flatMap((p): StreamRow[] => {
         if (p.fetches.length > 0) return [typeProbeRow(p, checkOf)];
-        if (p.type && targetedMode && !checkedTypes.has(p.type)) return [missingTypeRow(p)];
+        if (p.type && targetedMode && !checkedTypes.has(p.type)) {
+          return [missingTypeRow(p, ctx.rateLimited)];
+        }
         return [];
       });
 
@@ -1849,6 +1864,7 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
           (streamOutcome.kind === "links" && templatedLinks ? " · templated links" : ""),
         details: streamDetails,
       });
+      if (streamOutcome.kind === "rate-limited") return livenessOnly("rate limited");
     }
   } else if (plans.length > 0) {
     const walk: CatalogAttempt[] = [];
