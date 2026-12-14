@@ -94,6 +94,25 @@ describe("classifyStream", () => {
     ],
     [{ externalUrl: "https://x.test", title: "🔓 Subscribe to watch" }, "needs-config"],
     [{ externalUrl: "https://x.test", title: "Free trial" }, "needs-config"],
+    [
+      {
+        name: "Streambetter",
+        title: "Assinar o Streambetter · R$ 10 por 10 dias",
+        externalUrl: "https://x.test/stremio",
+      },
+      "needs-config",
+    ],
+    [
+      {
+        name: "🔒 Sessão Fechada",
+        title: "Acesso só para membros\nToque para liberar o seu link grátis em x.test",
+        externalUrl: "https://x.test/",
+      },
+      "needs-config",
+    ],
+    [{ externalUrl: "https://x.test", title: "🔒 For members only" }, "needs-config"],
+    [{ externalUrl: "https://x.test", title: "Solo para suscriptores" }, "needs-config"],
+    [{ externalUrl: "https://x.test", title: "Acesso não autorizado · Assine o plano" }, "error"],
     [{ externalUrl: "https://x.test", title: "🔓 Unlock — from 1 USDT" }, "needs-config"],
     [{ externalUrl: "https://x.test", title: "🔒 No Debrid key — tap to unlock" }, "needs-config"],
     [
@@ -194,6 +213,7 @@ describe("classifyStream", () => {
     { url: "https://x.test/a.m3u8", name: "Premiumize", title: "Inception 4K" },
     { externalUrl: "https://www.imdb.com/title/tt0111161/", title: "⭐ IMDb 9.3/10 (3.1M votes)" },
     { url: "https://x.test/a.mp4", name: "Torrentio\n4k", title: "Sign.of.the.Times.1987.1080p" },
+    { url: "https://x.test/a.mp4", title: "Members Only 2017 1080p WEB-DL" },
   ])("keeps the real stream %j", (stream) => {
     expect(classify(stream).kind).not.toBe("placeholder");
   });
