@@ -87,6 +87,10 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
     name: "Shared Debrid Notifier",
     needsConfig: "the listed URL is the route template for a user's own token, gist and session",
   },
+  "953cc0f0-6d7e-4141-bd3c-0a32f48571c8": {
+    name: "TOP Posters Addon Wrapper",
+    needsConfig: "the listed install wraps no addons until its user picks some",
+  },
   "64368278-71cf-498f-ab7d-62455bd6090d": {
     name: "Stremio Status",
     sameStreamsForEveryTitle: "it shows the same addon status cards on every title",
