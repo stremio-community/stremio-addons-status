@@ -871,15 +871,15 @@ function optionalStreamsReason(
 
 /**
  * A catalog addon whose streams are optional answers no streams at all, without error, even for its own titles.
- * Only for IMDb titles, which the user's other addons stream: an addon with its own ID space is the only one that can stream its titles, so answering nothing means it is broken.
+ * Only with an IMDb title among them, which the user's other addons stream: an addon with its own ID space is the only one that can stream its titles, so answering nothing means it is broken.
+ * Its catalogs may mix both, and which of them the probe tries mustn't decide the verdict.
  * Notices don't qualify either: an addon answering "no data" for every title has a stream resource that is its point.
  */
 function isAuxiliaryStream(checks: StreamCheckResult[], walks: CatalogWalk[]): boolean {
   return (
     checks.some((c) => c.target.origin === "own") &&
-    checks.every(
-      (c) => c.outcome === "empty" && c.total === 0 && /^tt\d+/.test(c.target.streamId),
-    ) &&
+    checks.every((c) => c.outcome === "empty" && c.total === 0) &&
+    checks.some((c) => /^tt\d+/.test(c.target.streamId)) &&
     walks.some((w) => w.content) &&
     walks.every((w) => w.ok)
   );
@@ -902,8 +902,9 @@ interface TypeProbe {
   ownTypes: Set<string>;
   examined: number;
   settled: boolean;
-  /** Targets whose stream URLs proved dead. */
+  /** Targets whose stream URLs proved dead, each on a host none before it had. */
   dead: number;
+  deadHosts: Set<string>;
   /** Not borrowed for, because the addon's own catalogs show other types only. */
   notCataloged: boolean;
 }
@@ -920,6 +921,7 @@ function typeProbe(type?: TargetedStreamProbeType, otherTypes: string[] = []): T
     examined: 0,
     settled: false,
     dead: 0,
+    deadHosts: new Set(),
     notCataloged: false,
   };
 }
@@ -1229,19 +1231,38 @@ async function tryCandidates(
       if (check.outcome === "content" && c.origin === "own") {
         rememberedTargets.set(probeKey(ctx.uuid, p), { ...c, origin: "remembered" });
       }
-    } else if (check.outcome === "dead" && ++p.dead >= DEAD_TARGETS_PER_TYPE) {
+    } else if (
+      check.outcome === "dead" &&
+      provesNewDeadHost(p, f) &&
+      ++p.dead >= DEAD_TARGETS_PER_TYPE
+    ) {
       p.settled = true;
     }
     if (exhausted()) return;
   }
 }
 
+/** Titles of one source share a host (one broadcaster's CDN), so a second dead title on it says nothing new about the rest. */
+function provesNewDeadHost(p: TypeProbe, f: StreamFetch): boolean {
+  const hosts = (f.verification?.urls ?? []).filter((u) => u.verdict === "dead").map((u) => u.host);
+  const fresh = hosts.length === 0 || hosts.some((h) => !p.deadHosts.has(h));
+  for (const h of hosts) p.deadHosts.add(h);
+  return fresh;
+}
+
 async function* sequence<T>(...sources: Array<Iterable<T> | AsyncIterable<T>>): AsyncGenerator<T> {
   for (const source of sources) yield* source;
 }
 
+/** The first item and others evenly spaced after it, since neighbours in a catalog tend to share a source (one broadcaster's channels, one show's seasons). */
+function spreadPicks<T>(items: readonly T[], count: number): T[] {
+  if (items.length <= count) return [...items];
+  return Array.from({ length: count }, (_, i) => items[Math.floor((i * items.length) / count)]);
+}
+
 /**
- * Real titles from the first few catalogs that have any, fetching each catalog only once the previous one's titles are used up.
+ * Real titles from the first few catalogs that have any, taking one from each catalog in turn and fetching the next catalog only once the previous one gave its first.
+ * Turns spread the tries, since a catalog can hold only titles a user needs more than the addon to play (a broadcaster behind a home helper).
  * A catalog holding only a plea to configure or an error notice speaks for the whole addon, so the walk ends there; donation and news tiles don't.
  */
 async function* catalogItems(
@@ -1250,6 +1271,7 @@ async function* catalogItems(
   attempts: CatalogAttempt[],
   accepts: (type: string) => boolean = () => true,
 ): AsyncGenerator<Candidate> {
+  const rest: Candidate[][] = [];
   for (const plan of plans.slice(0, MAX_CATALOGS_PER_TYPE)) {
     let attempt: CatalogAttempt | undefined;
     for (const path of plan.paths) {
@@ -1258,7 +1280,16 @@ async function* catalogItems(
       if (attempt.kind !== "empty") break;
     }
     if (attempt?.notice && attempt.notice.placeholder !== "no-content") return;
-    yield* (attempt?.items ?? []).filter((item) => accepts(item.type)).slice(0, ITEMS_PER_CATALOG);
+    const picks = spreadPicks(
+      (attempt?.items ?? []).filter((item) => accepts(item.type)),
+      ITEMS_PER_CATALOG,
+    );
+    if (picks.length === 0) continue;
+    yield picks[0];
+    rest.push(picks.slice(1));
+  }
+  for (let i = 0; i < ITEMS_PER_CATALOG - 1; i++) {
+    for (const picks of rest) if (i < picks.length) yield picks[i];
   }
 }
 
