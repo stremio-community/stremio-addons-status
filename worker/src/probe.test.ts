@@ -1631,19 +1631,21 @@ describe("probe catalog notices", () => {
     );
   });
 
-  it("keeps judging on streams when the addon's own titles use its own ID space (Pinoy Movies)", async () => {
+  it("keeps judging on streams when the addon's own titles use its own ID space", async () => {
     const m = addon({
       types: ["movie"],
       resources: ["catalog", "stream"],
+      idPrefixes: ["pinoy:"],
       catalogs: [{ type: "movie", id: "pinoy", name: "Pinoy" }],
+      behaviorHints: { configurable: true },
     });
     router = routes([
       ["/manifest.json", manifestOk(m.manifest)],
       [
         "/catalog/movie/pinoy.json",
-        { status: 200, data: { metas: [{ id: "tmdb:1719326", type: "movie", name: "Real" }] } },
+        { status: 200, data: { metas: [{ id: "pinoy:1719326", type: "movie", name: "Real" }] } },
       ],
-      ["/stream/movie/tmdb:1719326.json", { status: 200, data: { streams: [] } }],
+      ["/stream/movie/pinoy:1719326.json", { status: 200, data: { streams: [] } }],
     ]);
     const r = await probe(m);
     expect(r.success).toBe(false);
@@ -1729,6 +1731,41 @@ describe("probe catalog addons whose streams are empty for their own titles", ()
     const r = await probe(m);
     expect(r.success).toBe(true);
     expect(r.detail.primary).toBe("catalog");
+  });
+
+  it("judges it on its catalogs when its titles are all TMDB ones, which other addons stream (Pinoy Movies)", async () => {
+    const m = ttCatalogAddon({ idPrefixes: ["tmdb"] });
+    overrides[m.uuid] = {
+      name: "Pinoy Movies",
+      streamsOptional: "listed with catalogs and metadata only",
+    };
+    const metas = ["tmdb:1756943", "tmdb:1740389"].map((id) => ({ id, type: "movie", name: id }));
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      ["/catalog/movie/top.json", { status: 200, data: { metas } }],
+      ["/stream/movie/", { status: 200, data: { streams: [] } }],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.primary).toBe("catalog");
+  });
+
+  it("keeps judging an all-TMDB catalog addon on its streams when nothing says they are optional", async () => {
+    const m = ttCatalogAddon({
+      idPrefixes: ["tmdb"],
+      description: "Listahan ng mga Pinoy Movies.",
+    });
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      [
+        "/catalog/movie/top.json",
+        { status: 200, data: { metas: [{ id: "tmdb:1756943", type: "movie", name: "Real" }] } },
+      ],
+      ["/stream/movie/", { status: 200, data: { streams: [] } }],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(r.detail.primary).toBe("stream");
   });
 
   it("judges it on its catalogs when its description calls it a catalog add-on (Indian Regional Catalog)", async () => {

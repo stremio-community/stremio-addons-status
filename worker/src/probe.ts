@@ -869,9 +869,11 @@ function optionalStreamsReason(
   return undefined;
 }
 
+const SHARED_ID = /^(?:tt|tmdb:)\d+/;
+
 /**
  * A catalog addon whose streams are optional answers no streams at all, without error, even for its own titles.
- * Only with an IMDb title among them, which the user's other addons stream: an addon with its own ID space is the only one that can stream its titles, so answering nothing means it is broken.
+ * Only with an IMDb or TMDB title among them, which the user's other addons stream: an addon with its own ID space is the only one that can stream its titles, so answering nothing means it is broken.
  * Its catalogs may mix both, and which of them the probe tries mustn't decide the verdict.
  * Notices don't qualify either: an addon answering "no data" for every title has a stream resource that is its point.
  */
@@ -879,7 +881,7 @@ function isAuxiliaryStream(checks: StreamCheckResult[], walks: CatalogWalk[]): b
   return (
     checks.some((c) => c.target.origin === "own") &&
     checks.every((c) => c.outcome === "empty" && c.total === 0) &&
-    checks.some((c) => /^tt\d+/.test(c.target.streamId)) &&
+    checks.some((c) => SHARED_ID.test(c.target.streamId)) &&
     walks.some((w) => w.content) &&
     walks.every((w) => w.ok)
   );
