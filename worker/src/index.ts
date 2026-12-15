@@ -3,22 +3,23 @@ import { fetchAllAddons } from "./api.js";
 import { buildEndpoints, writeConfig, pushResult, type EndpointDescriptor } from "./gatus.js";
 import { probe } from "./probe.js";
 import { resetCycle } from "./idsources.js";
-import { mapLimit } from "./concurrency.js";
 import { ProbeSchedule } from "./schedule.js";
-import { errMsg, nextSlotAfter, sleep } from "./utils.js";
+import { ProbeRounds, everySlot } from "./rounds.js";
+import { errMsg, sleep } from "./utils.js";
 import { logger } from "./logger.js";
 import type { ProbeResult } from "./types.js";
 
 let endpoints: EndpointDescriptor[] = [];
 const schedule = new ProbeSchedule();
+const rounds = new ProbeRounds<EndpointDescriptor>(config.concurrency);
 
 async function refreshList(): Promise<void> {
   const addons = await fetchAllAddons();
   endpoints = buildEndpoints(addons);
-  await writeConfig(endpoints);
+  const wrote = await writeConfig(endpoints);
   logger.info(
     { addons: addons.length, endpoints: endpoints.length },
-    "list refreshed; wrote endpoints config",
+    wrote ? "list refreshed; wrote endpoints config" : "list refreshed; endpoints unchanged",
   );
 }
 
@@ -30,7 +31,7 @@ async function runCycle(): Promise<void> {
   let down = 0;
   let pushErrors = 0;
 
-  await mapLimit(schedule.order(endpoints), config.concurrency, async (ep) => {
+  const stillPending = await rounds.run(schedule.order(endpoints), async (ep) => {
     const log = logger.child({ addon: ep.addon.slug });
     const probeStarted = Date.now();
     let r: ProbeResult;
@@ -84,23 +85,22 @@ async function runCycle(): Promise<void> {
   });
 
   logger.info(
-    { checked: endpoints.length, up, down, pushErrors, durationMs: Date.now() - started },
+    {
+      checked: up + down,
+      up,
+      down,
+      pushErrors,
+      stillPending: stillPending.map((ep) => ep.addon.slug),
+      durationMs: Date.now() - started,
+    },
     "cycle complete",
   );
 }
 
-async function probeLoop(): Promise<void> {
-  let slot = nextSlotAfter(Date.now(), config.probeInterval);
-  for (;;) {
-    await sleep(Math.max(0, slot - Date.now()));
-    try {
-      await runCycle();
-    } catch (e) {
-      logger.error({ err: errMsg(e) }, "cycle error");
-    }
-    // From the slot, not the clock, so a timer firing a millisecond early can't run the same slot twice; a cycle that overran skips the slots it missed.
-    slot = nextSlotAfter(Math.max(Date.now(), slot), config.probeInterval);
-  }
+function probeLoop(): Promise<never> {
+  return everySlot(config.probeInterval, () =>
+    runCycle().catch((e) => logger.error({ err: errMsg(e) }, "cycle error")),
+  );
 }
 
 async function listLoop(): Promise<void> {

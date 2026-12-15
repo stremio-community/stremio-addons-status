@@ -1,7 +1,15 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parse } from "yaml";
-import { buildConditions, buildEndpoints, buildExternalEndpoints, pushResult } from "./gatus.js";
+import {
+  buildConditions,
+  buildEndpoints,
+  buildExternalEndpoints,
+  pushResult,
+  writeConfig,
+} from "./gatus.js";
 import type { NormalizedAddon, ProbeResult } from "./types.js";
 
 function verdict(detail: Omit<ProbeResult["detail"], "manifestDetails">): ProbeResult {
@@ -375,6 +383,32 @@ describe("buildExternalEndpoints", () => {
       false,
     );
     expect(entry.alerts).toBeUndefined();
+  });
+});
+
+describe("writeConfig", () => {
+  it("leaves an unchanged list's file alone, since every write makes Gatus reload", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "endpoints-"));
+    const path = join(dir, "10-endpoints.yaml");
+    try {
+      const endpoints = buildEndpoints([addon("https://aio.example.org/manifest.json")]);
+      expect(await writeConfig(endpoints, path)).toBe(true);
+      const written = await stat(path);
+      expect(await writeConfig(endpoints, path)).toBe(false);
+      expect((await stat(path)).mtimeMs).toBe(written.mtimeMs);
+
+      const more = buildEndpoints([
+        addon("https://aio.example.org/manifest.json"),
+        {
+          ...addon("https://other.example.org/manifest.json"),
+          uuid: "1b6c1a2e-0000-4000-8000-000000000000",
+        },
+      ]);
+      expect(await writeConfig(more, path)).toBe(true);
+      expect(await readFile(path, "utf8")).toContain("1b6c1a2e-0000-4000-8000-000000000000");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
