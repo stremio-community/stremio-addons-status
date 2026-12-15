@@ -20,7 +20,7 @@ Ask once, showing:
 
 - a table of addon (with listing link), action, note (marked **custom** when it isn't from the table) and evidence;
 - the moderator;
-- the cluster actions: a CNPG backup and an age-encrypted `pg_dump` of `stremio_addons_hub`, one `psql` transaction on it (a dry run first), and `kubectl exec` into the hub worker to queue its Discord sync.
+- the cluster actions: one run of the `dumps` CronJob, which dumps `stremio_addons_hub` to R2; one `psql` transaction on that database (a dry run first); and `kubectl exec` into the hub worker to queue its Discord sync.
 
 Wait for an explicit yes. Any change after it (an entry, a note, an action) goes back to the maintainer before running.
 
@@ -36,27 +36,25 @@ Rerun the guard from the reference on every archive and suspend entry. An entry 
 
 ## 5. Back up
 
-With the Postgres primary from `kubectl --context k8s-self-managed -n postgres get pods -l cnpg.io/instanceRole=primary -o name`:
+Run the cluster's daily `dumps` CronJob once, which dumps `stremio_addons_hub` among others with `pg_dump` and uploads it to R2:
 
-1. A CNPG backup, waited for:
-   ```sh
-   kubectl --context k8s-self-managed apply -f - <<'EOF'
-   apiVersion: postgresql.cnpg.io/v1
-   kind: Backup
-   metadata: { name: before-moderation-<yyyymmdd-hhmm>, namespace: postgres }
-   spec: { cluster: { name: postgres }, method: plugin, pluginConfiguration: { name: barman-cloud.cloudnative-pg.io } }
-   EOF
-   kubectl --context k8s-self-managed -n postgres wait --for=jsonpath='{.status.phase}'=completed backup.postgresql.cnpg.io/before-moderation-<...> --timeout=300s
-   ```
-2. A dump into the k8s repo named in `CLAUDE.local.md`, after `git check-ignore .postgres-dumps` confirms it stays out of git: `kubectl --context k8s-self-managed -n postgres exec <primary> -c postgres -- pg_dump -Fc -d stremio_addons_hub | age -r "$(scripts/flux.sh operator-key)" > .postgres-dumps/stremio_addons_hub-before-moderation-<...>.dump.age`, run from that repo with `set -o pipefail`.
+```sh
+job=dumps-before-moderation-$(date +%s)
+kubectl --context k8s-self-managed -n postgres create job --from=cronjob/dumps "$job"
+until state=$(kubectl --context k8s-self-managed -n postgres get job "$job" -o jsonpath='{.status.succeeded}{.status.failed}') && [ -n "$state" ]; do sleep 10; done
+kubectl --context k8s-self-managed -n postgres get job "$job"   # COMPLETIONS 1/1, or it failed
+kubectl --context k8s-self-managed -n postgres logs "job/$job" --all-containers | grep stremio_addons_hub
+```
 
-Done when the backup's phase is `completed` and the dump file is non-empty.
+When the Job fails, leave it for its logs and stop: nothing is written without a dump.
+Done when the logs name the R2 key of this run's `stremio_addons_hub` dump; give that key in the report, and delete the Job with `kubectl --context k8s-self-managed -n postgres delete job "$job"`.
 
 ## 6. Write
 
-1. Write the approved list to `list.json` in a fresh `/tmp` directory: `[{"uuid", "action", "note"}]`.
-2. `python3 scripts/moderation_sql.py list.json --moderator <username> --dry-run | kubectl --context k8s-self-managed -n postgres exec -i <primary> -c postgres -- psql -d stremio_addons_hub`. It ends in ROLLBACK; read its closing table: every entry with the expected archived and approved state, status and notes.
-3. The same with `--commit`.
+1. Find the Postgres primary: `kubectl --context k8s-self-managed -n postgres get pods -l cnpg.io/instanceRole=primary -o name`.
+2. Write the approved list to `list.json` in a fresh `/tmp` directory: `[{"uuid", "action", "note"}]`.
+3. `python3 scripts/moderation_sql.py list.json --moderator <username> --dry-run | kubectl --context k8s-self-managed -n postgres exec -i <primary> -c postgres -- psql -d stremio_addons_hub`. It ends in ROLLBACK; read its closing table: every entry with the expected archived and approved state, status and notes.
+4. The same with `--commit`.
 
 A guard failure aborts the whole transaction and names the addons; report it rather than editing the list yourself.
 
