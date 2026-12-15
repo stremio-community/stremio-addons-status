@@ -382,6 +382,9 @@ describe("urlsToCheck", () => {
     expect(
       urlsToCheck([url, { url: "https://x.real-debrid.com/d/1" }], "https://addon.test"),
     ).toEqual([]);
+    expect(
+      urlsToCheck([url, { url: "http://172.16.50.7/film.mkv" }], "https://addon.test"),
+    ).toEqual([]);
   });
 });
 

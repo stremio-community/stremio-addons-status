@@ -18,6 +18,7 @@ describe("OVERRIDES", () => {
           o.testIds ??
           o.sameStreamsForEveryTitle ??
           o.translatesSubtitles ??
+          o.privateNetworkStreams ??
           o.streamsOptional,
         uuid,
       ).toBeDefined();

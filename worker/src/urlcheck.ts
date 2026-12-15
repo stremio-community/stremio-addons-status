@@ -2,7 +2,12 @@ import { lookup } from "node:dns/promises";
 import { fetch } from "undici";
 import { USER_AGENT } from "./config.js";
 import { availableRoutes, dispatcherOf, excerptOf, type Route } from "./http.js";
-import { placeholderKind, strongestPlaceholder, type PlaceholderKind } from "./streams.js";
+import {
+  isUnreachableHost,
+  placeholderKind,
+  strongestPlaceholder,
+  type PlaceholderKind,
+} from "./streams.js";
 
 /**
  * `playable`: the URL serves media or an HLS playlist.
@@ -98,6 +103,7 @@ export function urlsToCheck(playable: readonly unknown[], baseUrl: string): UrlT
     const o = (s ?? {}) as Record<string, unknown>;
     if (typeof o.url !== "string" || !/^https?:\/\//i.test(o.url)) return [];
     if (isProtectedUrl(o.url, baseUrl)) return [];
+    if (isUnreachableHost(URL.parse(o.url)?.hostname ?? "")) return [];
     urls.push({ url: o.url, headers: proxyHeadersOf(o) });
   }
   return urls.slice(0, URLS_PER_TARGET);
