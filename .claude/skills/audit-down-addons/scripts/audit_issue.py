@@ -3,9 +3,11 @@
 
   audit_issue.py find                                   open audit's number, or nothing
   audit_issue.py create --title T --body-file F         create the audit (label `audit`, created if missing); prints its number
-  audit_issue.py listed N                               JSON: uuids and slugs already in audit N's body or its sub-issues
+  audit_issue.py listed N                               JSON: audit N's open sub-issues by addon uuid, and the listing slugs in its body
+  audit_issue.py past UUID[:SLUG]...                    JSON: every issue and PR naming each addon, by uuid or listing link,
+                                                        with its state and, for a closed issue, its closing comment's first line
   audit_issue.py sub N --key K --title T --label L --body-file F
-                                                        create a sub-issue of N and link it, or print the existing one holding K
+                                                        create a sub-issue of N and link it, or print the open one holding K
                                                         (K: the addon's uuid, or for a checker issue its title)
   audit_issue.py set-body N --body-file F               replace issue N's body
 """
@@ -64,17 +66,47 @@ def cmd_create(a: argparse.Namespace) -> None:
 
 def cmd_listed(a: argparse.Namespace) -> None:
     r = repo()
-    texts = [body_of(r, a.parent)] + [s["body"] or "" for s in sub_issues(r, a.parent)]
+    open_subs = [s for s in sub_issues(r, a.parent) if s["state"] == "open"]
     print(json.dumps({
-        "uuids": sorted({u for t in texts for u in UUID.findall(t)}),
-        "slugs": sorted({s for t in texts for s in SLUG.findall(t)}),
-    }))
+        "open_sub_issues": {u: s["number"] for s in open_subs for u in UUID.findall(s["body"] or "")},
+        "body_slugs": sorted(set(SLUG.findall(body_of(r, a.parent)))),
+    }, indent=1))
+
+
+def cmd_past(a: argparse.Namespace) -> None:
+    # GitHub's search doesn't match uuids, so read every body and match here.
+    fields = "number,title,body,state,url"
+    items = json.loads(gh("issue", "list", "--state", "all", "--limit", "5000", "--json", fields + ",closedAt"))
+    items += [dict(p, pr=True) for p in json.loads(gh("pr", "list", "--state", "all", "--limit", "5000", "--json", fields))]
+    endings: dict[int, str] = {}
+    out = {}
+    for arg in a.addons:
+        uuid, _, slug = arg.partition(":")
+        hits = []
+        for i in items:
+            text = f"{i['title']}\n{i['body'] or ''}"
+            if uuid in text or (slug and slug in SLUG.findall(text)):
+                hit = {"number": i["number"], "kind": "pr" if i.get("pr") else "issue", "title": i["title"], "state": i["state"], "url": i["url"]}
+                if not i.get("pr") and i["state"] == "CLOSED":
+                    if i["number"] not in endings:
+                        view = json.loads(gh("issue", "view", str(i["number"]), "--json", "comments,closedByPullRequestsReferences"))
+                        prs = [f"#{p['number']}" for p in view["closedByPullRequestsReferences"]]
+                        comments = view["comments"]
+                        endings[i["number"]] = (
+                            f"closed by {', '.join(prs)}" if prs
+                            else (comments[-1]["body"].strip().splitlines() or [""])[0] if comments else ""
+                        )
+                    hit["closed_at"] = i["closedAt"]
+                    hit["ending"] = endings[i["number"]]
+                hits.append(hit)
+        out[uuid] = sorted(hits, key=lambda h: h["number"])
+    print(json.dumps(out, indent=1))
 
 
 def cmd_sub(a: argparse.Namespace) -> None:
     r = repo()
     for s in sub_issues(r, a.parent):
-        if a.key == s["title"] or a.key in (s["body"] or ""):
+        if s["state"] == "open" and (a.key == s["title"] or a.key in (s["body"] or "")):
             print(s["number"])
             return
     if a.key != a.title and a.key not in open(a.body_file).read():
@@ -102,6 +134,9 @@ def main() -> None:
     l = sp.add_parser("listed")
     l.add_argument("parent", type=int)
     l.set_defaults(f=cmd_listed)
+    past = sp.add_parser("past")
+    past.add_argument("addons", nargs="+", metavar="UUID[:SLUG]")
+    past.set_defaults(f=cmd_past)
     s = sp.add_parser("sub")
     s.add_argument("parent", type=int)
     s.add_argument("--key", required=True)

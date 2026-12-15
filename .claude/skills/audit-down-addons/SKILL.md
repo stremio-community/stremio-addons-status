@@ -16,7 +16,7 @@ Keep working files in a fresh directory under `/tmp`; every script here can be r
 ## 1. Preflight
 
 - `kubectl --context k8s-self-managed get ns stremio-addons-status postgres` lists both namespaces, and `gh auth status` is logged in. A timeout means the cluster network from `CLAUDE.local.md` is down: stop and say so.
-- `python3 scripts/audit_issue.py find` gives the open audit, if any; then `scripts/audit_issue.py listed <audit>` gives the uuids and slugs it already holds.
+- `python3 scripts/audit_issue.py find` gives the open audit, if any; then `scripts/audit_issue.py listed <audit>` gives its open sub-issues by uuid and the listing slugs in its body.
 
 Done when both commands answer and you know whether this run creates the audit or appends to it.
 
@@ -34,9 +34,9 @@ Done when the cycle durations and the shared-condition count are both read.
 
 From the Gatus snapshot, every endpoint whose latest result fails, joined on uuid with the stremio-addons.net listings. Then set aside:
 
-- addons already in the open audit (step 1);
+- addons with an open sub-issue in the open audit, or still waiting in its "Proposed to archive" (step 1); an addon whose sub-issue there is closed is a candidate again;
 - **fine again**: only the latest of the last 20 results failed;
-- addons an open PR in this repo already covers (`gh pr list --state open`, matched by name, uuid or slug); list them with the PR, no sub-issue.
+- addons an open issue outside the audit or an open PR already covers (`scripts/audit_issue.py past <uuid>:<slug>...`, and `gh pr list --state open` by name); list them with that issue or PR, no sub-issue.
 
 Done when every DOWN addon is either a candidate or set aside with its reason.
 
@@ -47,7 +47,8 @@ For all candidates at once:
 - History: `python3 scripts/history.py <uuid>...`.
 - Re-probe from production: `kubectl --context k8s-self-managed -n stremio-addons-status exec -i deploy/stremio-addons-status -c worker -- node --input-type=module - <uuid>... < scripts/reprobe.mjs`. It runs the worker's own probe over the same WARP and direct routes; read its JSON lines.
 - The failing condition and detail rows from the Gatus per-addon API, for any candidate whose re-probe reads differently from its stored results.
-- The guard search from `reference.md` for every candidate that looks dead.
+- Earlier issues and PRs for every candidate, and how each ended: `scripts/audit_issue.py past <uuid>:<slug>...`. They feed the `Earlier:` line and the repeat rule.
+- The guard from `reference.md` for every candidate that looks dead.
 
 Done when every candidate has its history, a re-probe line and, if dead-looking, a guard result.
 
@@ -113,7 +114,7 @@ On <date> the status page showed <down> of <total> addons as DOWN.
 
 Omit empty groups. `resolve-audit` reads "Likely shared causes" to group its work, so keep that exact line format, merged across runs: a new member of an existing cause joins its line.
 Count the table from the issue numbers and addons you actually wrote, not from memory.
-Done when every candidate appears in the body exactly once and `scripts/audit_issue.py listed <audit>` holds every new uuid.
+Done when every candidate appears in the body exactly once and every new sub-issue's uuid is in `scripts/audit_issue.py listed <audit>`.
 
 ## 7. Report and propose
 
