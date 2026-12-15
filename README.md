@@ -170,7 +170,7 @@ kubectl kustomize --load-restrictor LoadRestrictionsNone deploy
 
 ## Down-addon audits
 
-For core maintainers: three [Claude Code](https://docs.anthropic.com/en/docs/claude-code) skills in `.claude/skills/` find the addons the status page shows as DOWN, work out which are really down and which our checker gets wrong, and clean up the listings.
+For core maintainers: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) skills in `.claude/skills/` find the addons the status page shows as DOWN, work out which are really down and which our checker gets wrong, and clean up the listings.
 They act on production, so they need what a core maintainer has:
 
 - **Cluster access**: a kubectl context named `k8s-self-managed` (or set `STATUS_KUBE_CONTEXT` to yours) and its network up. The skills always pass that context, so your current context doesn't matter.

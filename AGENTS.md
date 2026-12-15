@@ -62,7 +62,7 @@ The point of the worker is to avoid false DOWNs. Preserve these when editing `pr
 
 ## Down-addon audits
 
-- Three skills in `.claude/skills/` run the audit workflow: `audit-down-addons` triages the DOWN addons into the one open issue labelled `audit`, `resolve-audit` orchestrates sub-agents through its sub-issues, and `moderate-addons` archives, suspends or unarchives addons in the hub database.
+- Skills in `.claude/skills/` run the audit workflow: `audit-down-addons` triages the DOWN addons into the one open issue labelled `audit`, `resolve-audit` orchestrates sub-agents through its sub-issues, and `moderate-addons` archives, suspends or unarchives addons in the hub database.
 - Their shared rules (dead, flapper, the guard, the issue layouts, the moderation notes) live in `.claude/skills/audit-down-addons/reference.md`.
 - `scripts/reprobe.mjs` there runs the built worker's `fetchAllAddons` and `probe` inside the production pod, so renaming those exports or moving `worker/dist` breaks it.
 
