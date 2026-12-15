@@ -167,3 +167,23 @@ To render the deploy folder the way Flux does, which reads the base configuratio
 ```sh
 kubectl kustomize --load-restrictor LoadRestrictionsNone deploy
 ```
+
+## Down-addon audits
+
+For core maintainers: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) skills in `.claude/skills/` find the addons the status page shows as DOWN, work out which are really down and which our checker gets wrong, and clean up the listings.
+They act on production, so they need what a core maintainer has:
+
+- **Cluster access**: a kubectl context named `k8s-self-managed` (or set `STATUS_KUBE_CONTEXT` to yours) and its network up. The skills always pass that context, so your current context doesn't matter.
+- **GitHub**: `gh` logged in with write access to this repo.
+- **The hub**: a mod or admin account on stremio-addons.net (it defaults to your GitHub login), and `stremio-addons-hub` checked out next to this repo.
+- **WARP**: Docker, for the local WARP proxy on `localhost:1080` (`docker compose up -d warp`).
+
+The usual flow:
+
+1. **`/audit-down-addons`** triages every DOWN addon into the open issue labelled `audit`, or opens a new one when none is open. It files a sub-issue per addon to investigate, and ends by proposing the dead ones (7 days down in a row) for archiving.
+2. **`/resolve-audit`** runs up to 3 sub-agents through the audit's sub-issues: checker fixes come back as PRs for you to review and merge, and questions it can't settle wait for your reply on the issue. Rerun it in a fresh session at any time; it picks up where the last run stopped. When nothing is left, it proposes the archive and suspend list, the follow-up issues and the audit's closing comment.
+3. **`moderate-addons`** archives, suspends or unarchives addons in the hub database, as the moderation pages would, including their Discord messages. Both skills above hand their lists to it, or ask for it directly, such as "suspend these 3 addons". It dumps the hub database to R2 first.
+
+Nothing is archived, suspended, closed or posted as a summary without your approval of the exact list or text.
+Run the audit as often as you like: an addon already being looked into isn't filed twice, and one that comes back after its issue was closed gets a new sub-issue that links the old one, so a repeat outage can end in a suspension.
+The rules they apply (dead, flapper, the checks that keep a working addon off the archive list) are in `.claude/skills/audit-down-addons/reference.md`.
