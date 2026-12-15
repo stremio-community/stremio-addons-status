@@ -3057,6 +3057,37 @@ describe("probe several titles per type", () => {
     const r = await probe(m);
     expect(r.success).toBe(false);
   });
+
+  it("labels a check whose titles have mixed types by the catalogs they came from (Bamabin)", async () => {
+    const m = addon({
+      types: ["movie", "series"],
+      resources: ["catalog", "meta", "stream"],
+      idPrefixes: ["own"],
+      catalogs: [
+        { type: "movie", id: "promotions", name: "Promotions" },
+        { type: "series", id: "series", name: "Series" },
+      ],
+    });
+    const title = (id: string, type: string) => ({ id, type, name: id });
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      [
+        "/catalog/movie/promotions.json",
+        { status: 200, data: { metas: [title("own1", "series"), title("own2", "movie")] } },
+      ],
+      [
+        "/catalog/series/series.json",
+        { status: 200, data: { metas: [title("own3", "series"), title("own4", "movie")] } },
+      ],
+      ["/meta/", { status: 200, data: { meta: { id: "own", type: "series", name: "Own" } } }],
+      ["/stream/", { status: 200, data: { streams: [] } }],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(r.detail.perResource.find((p) => p.resource === "stream")?.summary).toBe(
+      "movie no streams (2 IDs) · series no streams (2 IDs)",
+    );
+  });
 });
 
 describe("probe catalog coverage", () => {
