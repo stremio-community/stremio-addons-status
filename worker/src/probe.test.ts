@@ -2050,6 +2050,42 @@ describe("probe needs-configuration", () => {
     expect(requested).toEqual([`${BASE}/manifest.json`]);
   });
 
+  // Read before afterEach clears the overrides.
+  const bamabin = OVERRIDES["2ec51f50-8840-4093-86cf-7b139e866372"];
+  it("reports an addon whose streams answer nothing without a login it marks optional as needing configuration (Bamabin)", async () => {
+    const m = addon({
+      types: ["movie", "series"],
+      resources: ["catalog", "meta", "stream"],
+      idPrefixes: ["bamabin"],
+      catalogs: [
+        { type: "movie", id: "movies", name: "Movies" },
+        { type: "series", id: "series", name: "Series" },
+      ],
+      behaviorHints: { configurable: true },
+    });
+    const title = (id: string, type: string) => ({ id, type, name: id });
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      [
+        "/catalog/movie/movies.json",
+        { status: 200, data: { metas: [title("bamabin6200", "movie")] } },
+      ],
+      [
+        "/catalog/series/series.json",
+        { status: 200, data: { metas: [title("bamabin7300", "series")] } },
+      ],
+      ["/meta/", { status: 200, data: { meta: { id: "bamabin", type: "series", name: "B" } } }],
+      ["/stream/", { status: 200, data: { streams: [] } }],
+    ]);
+    const unpinned = await probe(m);
+    expect(unpinned.success).toBe(false);
+    if (bamabin) overrides[m.uuid] = bamabin;
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.mode).toBe("needs-config");
+    expect(r.detail.configReason).toBe("streams need the user's Bamabin login");
+  });
+
   it("keeps a pinned addon DOWN when its manifest is unreachable", async () => {
     const m = scraper();
     overrides[m.uuid] = { name: "Statusio", needsConfig: "empty without debrid tokens" };

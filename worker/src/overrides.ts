@@ -241,6 +241,11 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
     privateNetworkStreams:
       "it streams from DhakaFlix's server on the BDIX network of Bangladeshi ISPs",
   },
+  "2ec51f50-8840-4093-86cf-7b139e866372": {
+    name: "Bamabin",
+    // Its manifest marks the login token optional, yet without one every stream route answers `[]`, its own catalog titles included, while its catalogs still answer.
+    needsConfig: "streams need the user's Bamabin login",
+  },
 };
 
 export function overrideFor(uuid: string): AddonOverride | undefined {
