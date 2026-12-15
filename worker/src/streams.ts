@@ -263,12 +263,21 @@ function isTrailer(s: Record<string, unknown>): boolean {
   );
 }
 
+export interface StreamClassOptions {
+  baseUrl: string;
+  privateHosts?: boolean;
+}
+
 /**
  * Classify one stream as a Stremio client would experience it.
  * `baseUrl` is the addon's own base URL, so a stream sending the user to the addon's configure page reads as a placeholder.
  * Its wording comes first: an update nag also links to the configure page, to reinstall.
+ * `privateHosts` lets a URL on a private host play, for an addon whose users reach its private network through their ISP.
  */
-export function classifyStream(s: unknown, { baseUrl }: { baseUrl: string }): StreamClass {
+export function classifyStream(
+  s: unknown,
+  { baseUrl, privateHosts = false }: StreamClassOptions,
+): StreamClass {
   if (!s || typeof s !== "object") return { kind: "invalid", fingerprint: "", label: "" };
   const obj = s as Record<string, unknown>;
   const text = visibleText(obj);
@@ -284,7 +293,9 @@ export function classifyStream(s: unknown, { baseUrl }: { baseUrl: string }): St
 
   if (typeof obj.url === "string" && obj.url !== "") {
     const host = URL.parse(obj.url)?.hostname;
-    if (host && isUnreachableHost(host)) return { kind: "invalid", fingerprint, label };
+    if (host && !privateHosts && isUnreachableHost(host)) {
+      return { kind: "invalid", fingerprint, label };
+    }
   }
   if (typeof obj.infoHash === "string" && ZERO_INFOHASH.test(obj.infoHash)) {
     return { kind: "invalid", fingerprint, label };

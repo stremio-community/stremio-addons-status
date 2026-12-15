@@ -53,6 +53,7 @@ import {
   strongestPlaceholder,
   type MetaNotice,
   type StreamClass,
+  type StreamClassOptions,
 } from "./streams.js";
 import { checkSubtitles, subtitleTargets, translatesSubtitles } from "./subtitles.js";
 import { otherTitle, type OtherTitle } from "./titles.js";
@@ -135,11 +136,10 @@ function deciding<T>(usable: (data: T) => boolean, retry = true): GetJsonOptions
   return { retry, usable };
 }
 
-function hasPlayableStream(data: StreamResponse | undefined, baseUrl: string): boolean {
+function hasPlayableStream(data: StreamResponse | undefined, options: StreamClassOptions): boolean {
   const streams = data?.streams;
   return (
-    Array.isArray(streams) &&
-    streams.some((s) => classifyStream(s, { baseUrl }).kind === "playable")
+    Array.isArray(streams) && streams.some((s) => classifyStream(s, options).kind === "playable")
   );
 }
 
@@ -974,6 +974,8 @@ interface ProbeContext {
   metaRes?: NormResource;
   configurable: boolean;
   sameStreamsForEveryTitle: boolean;
+  /** How its streams are classified: the base URL, and whether a private host can play. */
+  classify: StreamClassOptions;
   catalog: CatalogFetcher;
   meta(type: string, id: string): Promise<MetaFetch>;
   borrowed(): Promise<TestContent[]>;
@@ -1059,11 +1061,11 @@ async function fetchStream(ctx: ProbeContext, target: StreamTarget): Promise<Str
     const answer = await getJson<StreamResponse>(
       ctx.base + path,
       config.timeouts.stream,
-      deciding((data) => hasPlayableStream(data, ctx.base), !ctx.streamTimedOut),
+      deciding((data) => hasPlayableStream(data, ctx.classify), !ctx.streamTimedOut),
     );
     const { status, data, parseError, attempts } = answer;
     const raw = Array.isArray(data?.streams) ? data!.streams! : [];
-    const streams = raw.map((st) => classifyStream(st, { baseUrl: ctx.base }));
+    const streams = raw.map((st) => classifyStream(st, ctx.classify));
     const unparsed = isOkStatus(status) ? parseError : undefined;
     // Only a borrowed title's ID source knows the name; an addon's own titles are what it lists.
     const other =
@@ -1091,7 +1093,7 @@ const NO_REPEATS = new Set<string>();
 
 /** Request streams for an ID shaped like the target's that no title has, and keep what the answer shares with a real one. */
 async function askNegativeControl(
-  ctx: Pick<ProbeContext, "base" | "streamRes" | "log">,
+  ctx: Pick<ProbeContext, "base" | "classify" | "streamRes" | "log">,
   f: StreamFetch,
 ): Promise<Templated | undefined> {
   const id = negativeControlId(f.target.streamId, effectivePrefixes(ctx.streamRes));
@@ -1105,7 +1107,7 @@ async function askNegativeControl(
     // A nag or donation card the real title got too is a static card, not a template.
     const known = new Set(f.streams.map((c) => c.fingerprint));
     const real = raw.filter((s) => {
-      const c = classifyStream(s, { baseUrl: ctx.base });
+      const c = classifyStream(s, ctx.classify);
       return (c.kind === "playable" || c.kind === "link") && !known.has(c.fingerprint);
     });
     const urls = real.filter((s) => typeof (s as { url?: unknown }).url === "string").length;
@@ -1653,6 +1655,7 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
       metaRes,
       configurable: live.behaviorHints?.configurable === true,
       sameStreamsForEveryTitle: override?.sameStreamsForEveryTitle !== undefined,
+      classify: { baseUrl: base, privateHosts: override?.privateNetworkStreams !== undefined },
       catalog: catalogOnce,
       meta: metaOnce,
       borrowed: () =>

@@ -2092,6 +2092,32 @@ describe("probe needs-configuration", () => {
     expect(requested).toEqual([`${BASE}/manifest.json`]);
   });
 
+  it("plays a privateNetworkStreams pin's private-host URLs without requesting them (DhakaFlix)", async () => {
+    const m = scraper();
+    const lan = (file: string) => ({
+      name: "DhakaFlix\n720p",
+      url: `http://172.16.50.7/DHAKA-FLIX-7/${file}.mkv`,
+      behaviorHints: { notWebReady: true, filename: `${file}.mkv` },
+    });
+    let checked = 0;
+    urlcheckMock.checkUrl = async (u) => {
+      checked++;
+      return PLAYS(u);
+    };
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      ["/stream/movie/", { status: 200, data: { streams: [lan("The Shawshank Redemption")] } }],
+      ["/stream/series/", { status: 200, data: { streams: [lan("Breaking Bad S01E01")] } }],
+    ]);
+    const unpinned = await probe(m);
+    expect(unpinned.success).toBe(false);
+    overrides[m.uuid] = { name: "DhakaFlix", privateNetworkStreams: "it streams over BDIX" };
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.mode).toBe("content");
+    expect(checked).toBe(0);
+  });
+
   it("keeps a livenessOnly pin DOWN when its manifest is unreachable", async () => {
     const m = scraper();
     overrides[m.uuid] = { name: "Nuvibox", livenessOnly: "upstream blocks our region" };

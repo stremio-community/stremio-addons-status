@@ -31,6 +31,8 @@ export interface AddonOverride {
   translatesSubtitles?: string;
   /** The addon answers the same streams for every title by design (a status board), so a stream repeated across titles isn't a placeholder; the value says why. */
   sameStreamsForEveryTitle?: string;
+  /** The addon's stream URLs point at a private network its users reach through their ISP, so a private host counts as a playable source the worker never requests; the value says why. */
+  privateNetworkStreams?: string;
   /** The addon's streams are optional or empty by design, though nothing in its manifest or listing says so, so empty streams for its own IMDb or TMDB titles judge it on its catalogs; its value is the reason shown on the status page. */
   streamsOptional?: string;
 }
@@ -232,6 +234,12 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
     name: "Nuvibox",
     // It answers `[]` to our server on every route, though residential users in most of Europe and Asia get streams.
     livenessOnly: "its streams come from MovieBox, which blocks UK and US IPs",
+  },
+  "ed98bfcc-7bc5-48c6-9879-524d73a5edc7": {
+    name: "DhakaFlix",
+    // Its stream URLs are on 172.16.50.x, which only Bangladeshi ISPs peering with DhakaFlix route; its description says it needs such an ISP.
+    privateNetworkStreams:
+      "it streams from DhakaFlix's server on the BDIX network of Bangladeshi ISPs",
   },
 };
 
