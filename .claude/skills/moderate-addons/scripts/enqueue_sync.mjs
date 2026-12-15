@@ -1,5 +1,5 @@
 // Enqueue the hub's own Discord sync for addons just archived or suspended by SQL, as the health page's bulk action does.
-// kubectl -n stremio-addons-hub exec -i deploy/worker -- node --input-type=module - --moderator=<username> <uuid>... [--run] < enqueue_sync.mjs
+// kubectl --context k8s-self-managed -n stremio-addons-hub exec -i deploy/worker -- node --input-type=module - --moderator=<username> <uuid>... [--run] < enqueue_sync.mjs
 // Without --run it only checks the state and prints the jobs it would queue.
 
 import { Queue } from "bullmq";

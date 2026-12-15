@@ -1,5 +1,5 @@
 // Re-probe addons with the production worker's own probe, from inside its pod, so the requests take the same WARP-then-direct routes as the checker.
-// kubectl -n stremio-addons-status exec -i deploy/stremio-addons-status -c worker -- node --input-type=module - <uuid>... < reprobe.mjs
+// kubectl --context k8s-self-managed -n stremio-addons-status exec -i deploy/stremio-addons-status -c worker -- node --input-type=module - <uuid>... < reprobe.mjs
 // Prints one JSON object per addon; the addon's base URL is replaced by `<base>` so a configured URL can't leak into what gets pasted.
 
 process.env.LOG_LEVEL = "silent";

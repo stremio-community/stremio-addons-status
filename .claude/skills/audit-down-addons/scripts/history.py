@@ -4,13 +4,17 @@
 Usage: history.py <uuid>... | history.py --all
 
 Per addon: the latest HEALTHY/UNHEALTHY event and its age, whether the latest result passed, passed/total checks over 7 days, 30 days and all time, and the longest UNHEALTHY streak that overlaps the last 30 days.
-Reads the cluster through kubectl with the caller's KUBECONFIG.
+Reads the cluster through kubectl's `k8s-self-managed` context, or `STATUS_KUBE_CONTEXT` when set.
+A uuid the status database doesn't know is listed with an error rather than left out.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
+
+CONTEXT = os.environ.get("STATUS_KUBE_CONTEXT", "k8s-self-managed")
 
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -70,7 +74,7 @@ select coalesce(json_agg(row_to_json(t) order by t.name), '[]') from (
 
 
 def kubectl(*args: str, stdin: str | None = None) -> str:
-    return subprocess.run(["kubectl", *args], input=stdin, capture_output=True, text=True, check=True).stdout
+    return subprocess.run(["kubectl", "--context", CONTEXT, *args], input=stdin, capture_output=True, text=True, check=True).stdout
 
 
 def primary_pod() -> str:
@@ -94,7 +98,10 @@ def main() -> None:
         "psql", "-d", "stremio_addons_status", "-At", "-v", "ON_ERROR_STOP=1",
         stdin=QUERY.format(where=where),
     )
-    print(json.dumps(json.loads(out), indent=1))
+    rows = json.loads(out)
+    found = {r["uuid"] for r in rows}
+    rows += [{"uuid": a, "error": "not in the status database"} for a in args if a != "--all" and a not in found]
+    print(json.dumps(rows, indent=1))
 
 
 if __name__ == "__main__":

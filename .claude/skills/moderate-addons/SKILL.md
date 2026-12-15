@@ -12,6 +12,7 @@ Paths below are relative to this skill's directory; the notes, the guard and clu
 
 Resolve every entry to (uuid, slug, action, note, evidence line): `archive`, `suspend` or `unarchive`, with the note from the reference's moderation-notes table for its case, else a custom note.
 The moderator defaults to `gh api user -q .login`, and must be a hub user whose role is mod or admin.
+Check the cluster before going on: `kubectl --context k8s-self-managed get ns postgres stremio-addons-hub` lists both namespaces, or you stop and say so. Every later `kubectl` call names that same context.
 
 ## 2. Approval
 
@@ -35,34 +36,34 @@ Rerun the guard from the reference on every archive and suspend entry. An entry 
 
 ## 5. Back up
 
-With the Postgres primary from `kubectl -n postgres get pods -l cnpg.io/instanceRole=primary -o name`:
+With the Postgres primary from `kubectl --context k8s-self-managed -n postgres get pods -l cnpg.io/instanceRole=primary -o name`:
 
 1. A CNPG backup, waited for:
    ```sh
-   kubectl apply -f - <<'EOF'
+   kubectl --context k8s-self-managed apply -f - <<'EOF'
    apiVersion: postgresql.cnpg.io/v1
    kind: Backup
    metadata: { name: before-moderation-<yyyymmdd-hhmm>, namespace: postgres }
    spec: { cluster: { name: postgres }, method: plugin, pluginConfiguration: { name: barman-cloud.cloudnative-pg.io } }
    EOF
-   kubectl -n postgres wait --for=jsonpath='{.status.phase}'=completed backup.postgresql.cnpg.io/before-moderation-<...> --timeout=300s
+   kubectl --context k8s-self-managed -n postgres wait --for=jsonpath='{.status.phase}'=completed backup.postgresql.cnpg.io/before-moderation-<...> --timeout=300s
    ```
-2. A dump into the k8s repo named in `CLAUDE.local.md`, after `git check-ignore .postgres-dumps` confirms it stays out of git: `kubectl -n postgres exec <primary> -c postgres -- pg_dump -Fc -d stremio_addons_hub | age -r "$(scripts/flux.sh operator-key)" > .postgres-dumps/stremio_addons_hub-before-moderation-<...>.dump.age`, run from that repo with `set -o pipefail`.
+2. A dump into the k8s repo named in `CLAUDE.local.md`, after `git check-ignore .postgres-dumps` confirms it stays out of git: `kubectl --context k8s-self-managed -n postgres exec <primary> -c postgres -- pg_dump -Fc -d stremio_addons_hub | age -r "$(scripts/flux.sh operator-key)" > .postgres-dumps/stremio_addons_hub-before-moderation-<...>.dump.age`, run from that repo with `set -o pipefail`.
 
 Done when the backup's phase is `completed` and the dump file is non-empty.
 
 ## 6. Write
 
 1. Write the approved list to `list.json` in a fresh `/tmp` directory: `[{"uuid", "action", "note"}]`.
-2. `python3 scripts/moderation_sql.py list.json --moderator <username> --dry-run | kubectl -n postgres exec -i <primary> -c postgres -- psql -d stremio_addons_hub`. It ends in ROLLBACK; read its closing table: every entry with the expected archived and approved state, status and notes.
+2. `python3 scripts/moderation_sql.py list.json --moderator <username> --dry-run | kubectl --context k8s-self-managed -n postgres exec -i <primary> -c postgres -- psql -d stremio_addons_hub`. It ends in ROLLBACK; read its closing table: every entry with the expected archived and approved state, status and notes.
 3. The same with `--commit`.
 
 A guard failure aborts the whole transaction and names the addons; report it rather than editing the list yourself.
 
 ## 7. Sync Discord
 
-`kubectl -n stremio-addons-hub exec -i deploy/worker -- node --input-type=module - --moderator=<username> <uuid>... < scripts/enqueue_sync.mjs` checks the state and prints the jobs it would queue; rerun with `--run` to queue them, one per action and note, and wait for each.
-Then read `kubectl -n stremio-addons-hub logs deploy/worker --since=15m` for Discord errors and retries.
+`kubectl --context k8s-self-managed -n stremio-addons-hub exec -i deploy/worker -- node --input-type=module - --moderator=<username> <uuid>... < scripts/enqueue_sync.mjs` checks the state and prints the jobs it would queue; rerun with `--run` to queue them, one per action and note, and wait for each.
+Then read `kubectl --context k8s-self-managed -n stremio-addons-hub logs deploy/worker --since=15m` for Discord errors and retries.
 This edits each addon's mod-channel message and archives and locks its forum thread, as the app does.
 
 ## 8. Report

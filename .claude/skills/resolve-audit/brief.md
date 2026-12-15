@@ -16,6 +16,7 @@ Find out whether the addon really fails or our checker gets it wrong:
 - Read its history: `.claude/skills/audit-down-addons/scripts/history.py <uuid>` (cluster access per `CLAUDE.local.md`), or the Gatus API at `https://status.stremio-addons.net/api/v1/endpoints/<uuid>/statuses`.
 - For an answer that may depend on the region, ask Globalping (`api.globalping.io`, anonymous).
 - Read the worker code behind the verdict.
+- Pass `--context k8s-self-managed` to every `kubectl` call; the current context may be another cluster.
 
 Keep request counts low; a burst from one IP trips the rate limits you are trying to judge.
 Wait with Monitor or an until-loop, never a foreground `sleep`.

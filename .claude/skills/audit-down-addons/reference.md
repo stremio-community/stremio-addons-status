@@ -39,8 +39,9 @@ Everything posted to GitHub is public.
 - One addon's results with condition and detail rows: `https://status.stremio-addons.net/api/v1/endpoints/<uuid>/statuses?page=1&pageSize=50`.
 - Listings: `https://stremio-addons.net/api/v0/addons?sort_by=createdAt&order=asc&limit=100`, paged by `pagination.nextCursor`, instances nested under their base addon; gives `slug`, `manifestUrl`, `manifest` and `categories`.
   The listing link is `https://stremio-addons.net/addons/<slug>`, the status link `https://status.stremio-addons.net/endpoints/<uuid>`.
-- Worker logs: `kubectl -n stremio-addons-status logs deploy/stremio-addons-status -c worker --since=24h`; each round ends in a `cycle complete` line with `durationMs`, against a 5-minute slot.
-- Cluster access: see `CLAUDE.local.md`. The scripts take the kubeconfig from `KUBECONFIG` and find the Postgres primary by its `cnpg.io/instanceRole=primary` label.
+- Worker logs: `kubectl --context k8s-self-managed -n stremio-addons-status logs deploy/stremio-addons-status -c worker --since=24h`; each round ends in a `cycle complete` line with `durationMs`, against a 5-minute slot.
+- Cluster access: every `kubectl` call names its context, `--context k8s-self-managed`, because the current context may point at another cluster. A maintainer whose context has another name uses that name, and sets `STATUS_KUBE_CONTEXT` to it for the scripts.
+  Reaching the cluster needs the network described in `CLAUDE.local.md`. The Postgres primary is the pod labelled `cnpg.io/instanceRole=primary`.
 
 Keep shell commands plain: an addon name can hold `|`, so read script output as JSON, never by splitting on a separator.
 

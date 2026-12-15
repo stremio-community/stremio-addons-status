@@ -15,7 +15,7 @@ Keep working files in a fresh directory under `/tmp`; every script here can be r
 
 ## 1. Preflight
 
-- `kubectl -n stremio-addons-status get deploy` answers (cluster access per `CLAUDE.local.md`), and `gh auth status` is logged in.
+- `kubectl --context k8s-self-managed get ns stremio-addons-status postgres` lists both namespaces, and `gh auth status` is logged in. A timeout means the cluster network from `CLAUDE.local.md` is down: stop and say so.
 - `python3 scripts/audit_issue.py find` gives the open audit, if any; then `scripts/audit_issue.py listed <audit>` gives the uuids and slugs it already holds.
 
 Done when both commands answer and you know whether this run creates the audit or appends to it.
@@ -45,7 +45,7 @@ Done when every DOWN addon is either a candidate or set aside with its reason.
 For all candidates at once:
 
 - History: `python3 scripts/history.py <uuid>...`.
-- Re-probe from production: `kubectl -n stremio-addons-status exec -i deploy/stremio-addons-status -c worker -- node --input-type=module - <uuid>... < scripts/reprobe.mjs`. It runs the worker's own probe over the same WARP and direct routes; read its JSON lines.
+- Re-probe from production: `kubectl --context k8s-self-managed -n stremio-addons-status exec -i deploy/stremio-addons-status -c worker -- node --input-type=module - <uuid>... < scripts/reprobe.mjs`. It runs the worker's own probe over the same WARP and direct routes; read its JSON lines.
 - The failing condition and detail rows from the Gatus per-addon API, for any candidate whose re-probe reads differently from its stored results.
 - The guard search from `reference.md` for every candidate that looks dead.
 
