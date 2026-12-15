@@ -10,9 +10,11 @@ describe("OVERRIDES", () => {
       expect(o.name, uuid).not.toBe("");
       expect(o.testConfig ?? "", uuid).not.toMatch(/^\/|\/$|manifest\.json/);
       expect(o.needsConfig ?? "x", uuid).not.toBe("");
+      expect(o.livenessOnly ?? "x", uuid).not.toBe("");
       expect(
         o.testConfig ??
           o.needsConfig ??
+          o.livenessOnly ??
           o.testIds ??
           o.sameStreamsForEveryTitle ??
           o.translatesSubtitles ??
@@ -45,6 +47,12 @@ describe("needsConfig pins", () => {
     expect(overrideFor("f7040460-5276-4f38-98f3-0e590b8c0f21")?.needsConfig).toMatch(
       /free private manifest/,
     );
+  });
+});
+
+describe("livenessOnly pins", () => {
+  it("pins Nuvibox, whose MovieBox streams are blocked from our server's region", () => {
+    expect(overrideFor("133b0e8c-e15f-468b-99b1-2afa401402b0")?.livenessOnly).toMatch(/MovieBox/);
   });
 });
 

@@ -2058,6 +2058,49 @@ describe("probe needs-configuration", () => {
     expect(r.success).toBe(false);
   });
 
+  it("checks only the manifest of a livenessOnly pin, whatever its streams answer (Nuvibox)", async () => {
+    const m = scraper();
+    overrides[m.uuid] = {
+      name: "Nuvibox",
+      livenessOnly: "its streams come from MovieBox, which blocks UK and US IPs",
+    };
+    router = recording([
+      ["/manifest.json", manifestOk(m.manifest)],
+      [
+        "/stream/",
+        {
+          status: 200,
+          data: {
+            streams: [
+              {
+                name: "Nuvibox",
+                title: "Not available in your region",
+                externalUrl: "https://nuvibox.test/",
+              },
+            ],
+          },
+        },
+      ],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.mode).toBe("liveness-only");
+    expect(r.detail.skipReason).toBe("its streams come from MovieBox, which blocks UK and US IPs");
+    expect(r.message).toBe(
+      "manifest reachable · content not deep-checked (its streams come from MovieBox, which blocks UK and US IPs)",
+    );
+    expect(requested).toEqual([`${BASE}/manifest.json`]);
+  });
+
+  it("keeps a livenessOnly pin DOWN when its manifest is unreachable", async () => {
+    const m = scraper();
+    overrides[m.uuid] = { name: "Nuvibox", livenessOnly: "upstream blocks our region" };
+    router = routes([["/manifest.json", { status: 502, data: undefined }]]);
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(r.detail.live).toBe(false);
+  });
+
   it("probes curated test IDs before any ID source (40th PROJECT)", async () => {
     const m = scraper({
       types: ["series"],

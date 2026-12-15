@@ -1544,6 +1544,7 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
   };
 
   // Step 2: Discovery / early needs-config.
+  if (override?.livenessOnly) return livenessOnly(override.livenessOnly);
   if (override?.needsConfig) return needsConfiguration(override.needsConfig);
   const declared = override?.testConfig
     ? undefined

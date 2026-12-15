@@ -18,6 +18,11 @@ export interface AddonOverride {
    */
   needsConfig?: string;
   /**
+   * Check only that the addon's manifest is reachable, for an addon whose content our server can't judge, such as one whose upstream blocks the server's region.
+   * The probe requests nothing past the manifest; its value is the reason shown on the status page.
+   */
+  livenessOnly?: string;
+  /**
    * Fixed test IDs for an addon whose scope no ID source covers; the first of each type its stream resource advertises is probed before any other source.
    * A subtitles-only addon is asked for them as they are, so a series ID names its episode, and answering no subtitles for every one of them is DOWN: name only titles its niche must carry.
    */
@@ -212,6 +217,11 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
     name: "Pinoy Movies",
     // Its live manifest declares a stream resource that answers `[]` for every ID, as its sibling Peenoise build does, whose homepage says it hosts no media.
     streamsOptional: "listed with catalogs and metadata only",
+  },
+  "133b0e8c-e15f-468b-99b1-2afa401402b0": {
+    name: "Nuvibox",
+    // It answers `[]` to our server on every route, though residential users in most of Europe and Asia get streams.
+    livenessOnly: "its streams come from MovieBox, which blocks UK and US IPs",
   },
 };
 
