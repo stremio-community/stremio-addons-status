@@ -2124,6 +2124,39 @@ describe("probe needs-configuration", () => {
     expect(stream?.details).toContainEqual({ label: "Test ID", value: "tt0280249:1:1 (curated)" });
   });
 
+  // Read before afterEach clears the overrides.
+  const embedSubFilter = OVERRIDES["c1f0be83-de6b-480d-be7d-8df72f885c1e"];
+  it("stays UP when the rotated titles all miss a language filter's streams (Embed SubFilter)", async () => {
+    const m = addon({
+      types: ["movie", "series", "anime"],
+      resources: ["stream"],
+      behaviorHints: { configurable: true },
+    });
+    if (embedSubFilter) overrides[m.uuid] = embedSubFilter;
+    idsourcesMock.hasSourceFor = () => true;
+    idsourcesMock.candidatesFor = async () => [
+      { type: "movie", id: "kitsu:176", source: "kitsu" },
+      { type: "series", id: "kitsu:10740", episodeId: "kitsu:10740:1", source: "kitsu" },
+      { type: "movie", id: "tt0245429", source: "kitsu imdb" },
+      { type: "series", id: "kitsu:7442", episodeId: "kitsu:7442:1", source: "kitsu" },
+      { type: "movie", id: "tt15398776", source: "well-known" },
+      { type: "series", id: "tt1355642", episodeId: "tt1355642:1:1", source: "kitsu imdb" },
+    ];
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      ["v3-cinemeta.strem.io/meta/", { status: 404, data: undefined }],
+      ["/stream/movie/tt0111161.json", { status: 200, data: { streams: [PLAYABLE] } }],
+      ["/stream/series/tt0944947:1:1.json", { status: 200, data: { streams: [EPISODE] } }],
+      ["/stream/", { status: 200, data: { streams: [] } }],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.mode).toBe("content");
+    const stream = r.detail.perResource.find((p) => p.resource === "stream");
+    expect(stream?.details).toContainEqual({ label: "Test ID", value: "tt0111161 (curated)" });
+    expect(stream?.details).toContainEqual({ label: "Test ID", value: "tt0944947:1:1 (curated)" });
+  });
+
   it("content-checks a configurationRequired addon under its public test config, which no row shows (Anime Catalogs)", async () => {
     const testConfig = "%7B%22search%22%3A%22on%22%7D";
     const m = addon({
