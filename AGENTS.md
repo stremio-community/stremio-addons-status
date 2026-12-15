@@ -60,6 +60,12 @@ The point of the worker is to avoid false DOWNs. Preserve these when editing `pr
 - Containers run as UID 1000 with a read-only root filesystem: anything that writes files needs a volume, like the shared `/config` PVC.
 - `/config` must persist across restarts: Gatus deletes the history of every endpoint missing from the configuration it starts with, so an empty `/config` at startup wipes every addon's history.
 
+## Down-addon audits
+
+- Three skills in `.claude/skills/` run the audit workflow: `audit-down-addons` triages the DOWN addons into the one open issue labelled `audit`, `resolve-audit` orchestrates sub-agents through its sub-issues, and `moderate-addons` archives, suspends or unarchives addons in the hub database.
+- Their shared rules (dead, flapper, the guard, the issue layouts, the moderation notes) live in `.claude/skills/audit-down-addons/reference.md`.
+- `scripts/reprobe.mjs` there runs the built worker's `fetchAllAddons` and `probe` inside the production pod, so renaming those exports or moving `worker/dist` breaks it.
+
 ## Conventions
 
 - Conventional commits without scopes: `feat: ...`, not `feat(worker): ...`.

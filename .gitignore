@@ -8,3 +8,6 @@ gatus/config.d/10-endpoints.yaml
 # Machine-specific compose tweaks, e.g. building Gatus from a local fork checkout.
 compose.override.yaml
 *.log
+# Claude Code's local state; the skills under .claude/skills are checked in.
+.claude/worktrees/
+.claude/settings.local.json
