@@ -1383,7 +1383,8 @@ function typeProbeRow(p: TypeProbe, checkOf: Map<StreamFetch, StreamCheckResult>
   const others = checks.filter((c) => c !== best);
   const passed = best.outcome === "content" || best.outcome === "links";
   return {
-    label: best.target.type,
+    // A catalog typed `movie` can list series too, so titles of mixed types are named by the probe's catalogs.
+    label: new Set(checks.map((c) => c.target.type)).size > 1 && p.type ? p.type : best.target.type,
     summary: others.length > 0 && !passed ? `${best.summary} (${checks.length} IDs)` : best.summary,
     details: [
       ...best.details,
