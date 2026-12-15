@@ -11,3 +11,4 @@ compose.override.yaml
 # Claude Code's local state; the skills under .claude/skills are checked in.
 .claude/worktrees/
 .claude/settings.local.json
+CLAUDE.local.md
