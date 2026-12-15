@@ -23,7 +23,7 @@ export interface AddonOverride {
    */
   livenessOnly?: string;
   /**
-   * Fixed test IDs for an addon whose scope no ID source covers; the first of each type its stream resource advertises is probed before any other source.
+   * Fixed test IDs for an addon whose scope no ID source covers, or that lacks too many of the titles they rotate through; the first of each type its stream resource advertises is probed before any other source.
    * A subtitles-only addon is asked for them as they are, so a series ID names its episode, and answering no subtitles for every one of them is DOWN: name only titles its niche must carry.
    */
   testIds?: Array<{ type: string; id: string }>;
@@ -211,6 +211,16 @@ export const OVERRIDES: Readonly<Record<string, AddonOverride>> = {
     testIds: [
       { type: "series", id: "tt5747554" }, // Battle for Dream Island
       { type: "series", id: "tt3822326" }, // Inanimate Insanity
+    ],
+  },
+  "c1f0be83-de6b-480d-be7d-8df72f885c1e": {
+    name: "Embed SubFilter",
+    // Its listed install keeps only the upstream streams with subtitles in one language, so it answers `[]` for some well-known titles (Oppenheimer) and the anime its `anime` type ranks first.
+    testIds: [
+      { type: "movie", id: "tt0111161" }, // The Shawshank Redemption
+      { type: "movie", id: "tt1375666" }, // Inception
+      { type: "series", id: "tt0944947" }, // Game of Thrones
+      { type: "series", id: "tt0903747" }, // Breaking Bad
     ],
   },
   "e4a942ad-9c11-4676-9ee1-dd4f6d9afc8b": {
