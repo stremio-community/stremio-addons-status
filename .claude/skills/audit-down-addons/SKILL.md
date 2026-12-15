@@ -24,7 +24,7 @@ Done when both commands answer and you know whether this run creates the audit o
 
 Before judging any addon, judge the checker:
 
-- Read the worker logs' `cycle complete` lines for the last 24 hours. A round whose `durationMs` exceeds the 5-minute slot is a checker finding.
+- Read the worker logs' `cycle complete` lines for the last 24 hours. A round whose `durationMs` exceeds the 5-minute slot finishes beside the next round instead of skipping it; one whose `stillPending` names an addon, whose probe outlasted a whole slot, is a checker finding.
 - Take the DOWN set from the Gatus snapshot. When at least 20% of it fails with the same condition (numbers aside) and those addons all went UNHEALTHY within the same 6 hours, the cause is likelier WARP or the worker than the addons.
 
 On a mass failure, file only a sub-issue under "The checker itself" with that evidence, report it in chat, and stop: archive nothing this run.
