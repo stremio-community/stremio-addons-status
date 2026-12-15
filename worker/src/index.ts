@@ -16,10 +16,10 @@ const rounds = new ProbeRounds<EndpointDescriptor>(config.concurrency);
 async function refreshList(): Promise<void> {
   const addons = await fetchAllAddons();
   endpoints = buildEndpoints(addons);
-  await writeConfig(endpoints);
+  const wrote = await writeConfig(endpoints);
   logger.info(
     { addons: addons.length, endpoints: endpoints.length },
-    "list refreshed; wrote endpoints config",
+    wrote ? "list refreshed; wrote endpoints config" : "list refreshed; endpoints unchanged",
   );
 }
 
