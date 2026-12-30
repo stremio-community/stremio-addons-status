@@ -17,6 +17,7 @@ type RouteResult = {
   attempts?: Attempt[];
   softBlockedOn?: Route;
   allowOrigin?: string;
+  stale?: true;
 };
 let router: (url: string, options: GetJsonOptions<unknown>) => RouteResult | Promise<RouteResult>;
 /** The options of every getJson call, by URL. */
@@ -765,6 +766,87 @@ describe("probe manifest validation", () => {
       { label: "Content-Type", value: "text/html; charset=utf-8" },
       { label: "Page title", value: "Not found" },
     ]);
+  });
+});
+
+describe("probe stale CDN copies", () => {
+  const m = addon({ resources: ["stream"], types: ["movie"] });
+  const staleManifest: RouteResult = { ...manifestOk(m.manifest), stale: true };
+  const uncached = (res: RouteResult | (() => never)) =>
+    routes([
+      ["/manifest.json?nocache=", res],
+      ["/manifest.json", staleManifest],
+    ]);
+  const bustedRequest = (r: Awaited<ReturnType<typeof probe>>) =>
+    r.detail.manifestDetails?.find((d) => d.label === "Request" && d.value.includes("?"))?.value;
+
+  it("is DOWN when the CDN answers the uncached request with a 5xx", async () => {
+    router = uncached({ status: 504, data: undefined });
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(r.error).toBe("manifest");
+    expect(r.detail.livenessError).toBe("stale CDN copy, origin HTTP 504");
+    expect(r.detail.manifestDetails).toContainEqual({
+      label: "Note",
+      value: "CDN served a stale copy",
+    });
+    expect(bustedRequest(r)).toMatch(/^\/manifest\.json\?nocache=\d+$/);
+    expect(r.detail.manifestDetails).toContainEqual({
+      label: "Reason",
+      value: "addon responded with HTTP 504",
+    });
+  });
+
+  it("is DOWN with `timed out` when the uncached request times out on every route", async () => {
+    const timedOut = { error: "timed out after 15000ms", timedOut: true, durationMs: 15000 };
+    router = uncached(() => {
+      throw new RequestFailedError("timed out after 15000ms", [
+        { route: "WARP", ...timedOut },
+        { route: "direct", ...timedOut },
+      ]);
+    });
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(r.detail.livenessError).toBe("stale CDN copy, origin timed out");
+  });
+
+  it("goes on with the copy, noting it, when the origin answers the uncached request", async () => {
+    router = uncached(manifestOk(m.manifest));
+    const r = await probe(m);
+    expect(r.success).toBe(true);
+    expect(r.detail.live).toBe(true);
+    expect(r.detail.manifestDetails).toContainEqual({
+      label: "Note",
+      value: "CDN served a stale copy, origin answers uncached",
+    });
+    const busted = [...requestOptions.keys()].find((u) => u.includes("nocache"));
+    expect(requestOptions.get(busted!)?.retry).toBe(true);
+  });
+
+  it.each<[string, RouteResult, string]>([
+    ["rate limited", { status: 429, data: undefined }, "rate limited"],
+    ["refused by a WAF", { status: 403, data: undefined }, "HTTP 403"],
+    ["stale as well", { ...manifestOk(m.manifest), stale: true }, "uncached request stale too"],
+    ["answered with a page", HTML_PAGE, "HTML page"],
+  ])(
+    "leaves the origin unverified, never DOWN, when the uncached request is %s",
+    async (_, res, why) => {
+      router = uncached(res);
+      const r = await probe(m);
+      expect(r.success).toBe(true);
+      expect(r.detail.manifestDetails).toContainEqual({
+        label: "Note",
+        value: `CDN served a stale copy, origin unverified (${why})`,
+      });
+    },
+  );
+
+  it("makes no uncached request for a fresh answer", async () => {
+    const seen: string[] = [];
+    const serve = routes([["/manifest.json", manifestOk(m.manifest)]]);
+    router = (url) => (seen.push(url), serve(url));
+    await probe(m);
+    expect(seen.filter((u) => u.includes("nocache"))).toEqual([]);
   });
 });
 

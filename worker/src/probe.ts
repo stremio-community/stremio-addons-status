@@ -4,6 +4,7 @@ import { config } from "./config.js";
 import { streamIdForMeta, type PlayableMeta } from "./episodes.js";
 import {
   attemptsOf,
+  cacheBusted,
   describeParseError,
   describeRequestError,
   describeStatus,
@@ -1440,6 +1441,45 @@ function result(
   return { success, durationMs: Date.now() - start, message, error, detail };
 }
 
+/** What an uncached request said about the origin behind a CDN's stale copy. */
+type OriginCheck =
+  | { verdict: "up" | "unverified"; note: string }
+  | { verdict: "down"; summary: string; rows: DetailRow[] };
+
+const STALE_COPY_NOTE = "CDN served a stale copy";
+
+/**
+ * The origin is down only when the uncached request fails on every route or is answered with a 5xx, as a CDN does when it can't reach the origin.
+ * Any other answer, such as a WAF rejecting the unfamiliar query, leaves it unverified, never DOWN.
+ */
+async function originBehindStaleCopy(base: string, path: string): Promise<OriginCheck> {
+  const busted = cacheBusted(base + path);
+  const bustedPath = path + new URL(busted).search;
+  try {
+    const answer = await getJson<unknown>(busted, config.timeouts.manifest, {
+      retry: true,
+      headers: STREMIO_WEB_HEADERS,
+    });
+    const unverified = (summary: string): OriginCheck => ({
+      verdict: "unverified",
+      note: `${STALE_COPY_NOTE}, origin unverified (${summary})`,
+    });
+    if (answer.stale) return unverified("uncached request stale too");
+    if (isOkStatus(answer.status)) {
+      if (!answer.parseError) {
+        return { verdict: "up", note: `${STALE_COPY_NOTE}, origin answers uncached` };
+      }
+      return unverified(describeParseError(answer.parseError).summary);
+    }
+    const { summary, reason } = describeStatus(answer);
+    if (answer.status < 500) return unverified(summary);
+    return { verdict: "down", summary, rows: requestRows(bustedPath, answer.attempts, { reason }) };
+  } catch (e) {
+    const { summary, reason } = describeRequestError(e);
+    return { verdict: "down", summary, rows: requestRows(bustedPath, attemptsOf(e), { reason }) };
+  }
+}
+
 /** Two-tier probe: liveness floor (manifest) + content depth (resources). */
 export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
   const start = Date.now();
@@ -1501,11 +1541,23 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
         requestRows(manifestPath, attempts, { reason: `response lacks ${missing.join(", ")}` }),
       );
     }
+    const origin = answer.stale ? await originBehindStaleCopy(base, manifestPath) : undefined;
+    if (origin?.verdict === "down") {
+      const verdict = `stale CDN copy, origin ${origin.summary}`;
+      log.debug(
+        { step: "manifest", status, origin: origin.summary },
+        "origin behind stale CDN copy down → DOWN",
+      );
+      return manifestDown(verdict, `manifest ${verdict}`, [
+        ...requestRows(manifestPath, attempts, { note: STALE_COPY_NOTE }),
+        ...origin.rows,
+      ]);
+    }
     live = data as Manifest;
     manifestAttempts = attempts;
     const cors = corsAnnotation(manifestPath, answer.allowOrigin);
     if (cors) perResource.push(cors);
-    manifestDetails = requestRows(manifestPath, attempts);
+    manifestDetails = requestRows(manifestPath, attempts, { note: origin?.note });
     if (override?.testConfig) {
       manifestDetails.push({ label: "Note", value: "probed with a public test config" });
     }

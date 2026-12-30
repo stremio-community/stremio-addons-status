@@ -8,6 +8,7 @@ type FakeResponse = {
   url?: string;
   retryAfter?: string;
   allowOrigin?: string;
+  headers?: Record<string, string>;
 };
 
 // Shared, hoisted so the vi.mock factories below can reference them.
@@ -56,6 +57,7 @@ vi.mock("undici", () => ({
         ...(r.contentType ? { "content-type": r.contentType } : {}),
         ...(r.retryAfter !== undefined ? { "retry-after": r.retryAfter } : {}),
         ...(r.allowOrigin !== undefined ? { "access-control-allow-origin": r.allowOrigin } : {}),
+        ...r.headers,
       }),
       text: async () => new TextDecoder().decode(bytes),
       body,
@@ -73,6 +75,7 @@ const {
   describeRequestError,
   describeStatus,
   retryAfterOf,
+  cacheBusted,
   softBlockNote,
   RequestFailedError,
 } = await import("./http.js");
@@ -314,6 +317,39 @@ describe("getJson headers", () => {
     h.state.handler = () => ({ status: 200, body: "{}" });
     const r = await getJson("https://a.test/manifest.json", 1000);
     expect(r).not.toHaveProperty("allowOrigin");
+  });
+});
+
+describe("getJson stale CDN copies", () => {
+  it.each([
+    ["cf-cache-status", "STALE"],
+    ["x-cache-status", "stale"],
+  ])("flags an answer whose %s says %s", async (name, value) => {
+    h.state.handler = () => ({ status: 200, body: "{}", headers: { [name]: value } });
+    const r = await getJson("https://a.test/manifest.json", 1000);
+    expect(r.stale).toBe(true);
+  });
+
+  it.each([
+    ["cf-cache-status", "HIT"],
+    ["cf-cache-status", "UPDATING"],
+    ["x-cache-status", "EXPIRED"],
+    ["x-vercel-cache", "STALE"],
+  ])("leaves an answer whose %s says %s unflagged", async (name, value) => {
+    h.state.handler = () => ({ status: 200, body: "{}", headers: { [name]: value } });
+    const r = await getJson("https://a.test/manifest.json", 1000);
+    expect(r).not.toHaveProperty("stale");
+  });
+});
+
+describe("cacheBusted", () => {
+  it("adds a query parameter, keeping the path and any query", () => {
+    expect(cacheBusted("https://a.test/cfg/manifest.json", 42)).toBe(
+      "https://a.test/cfg/manifest.json?nocache=42",
+    );
+    expect(cacheBusted("https://a.test/manifest.json?x=1", 42)).toBe(
+      "https://a.test/manifest.json?x=1&nocache=42",
+    );
   });
 });
 

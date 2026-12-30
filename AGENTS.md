@@ -32,6 +32,7 @@ The point of the worker is to avoid false DOWNs. Preserve these when editing `pr
 
 - Only the primary resource (`stream` > `catalog` > `meta` > `addon_catalog` > `subtitles`) decides UP/DOWN; secondary resources only annotate.
 - An addon is unreachable only when both the WARP proxy and the direct route fail.
+- A manifest a CDN serves as a stale copy (`cf-cache-status` or `x-cache-status: STALE`) says nothing about the origin, so an uncached request (`?nocache=`) checks it: the addon is DOWN when that request fails on every route or gets a 5xx, and any other answer than a 2xx leaves the origin unverified, never DOWN.
 - A missing test ID (e.g. an external ID-source outage) degrades to liveness-only or an annotation, never to DOWN.
   The exception is an addon whose own catalogs are its only ID source (no external source covers its stream prefixes): when every catalog tried fails or is empty, it is DOWN on its catalogs, since that is what its users browse.
   When they list titles that all play under IDs outside its stream scope (handed to the user's other addons), it is judged on those catalogs too.
