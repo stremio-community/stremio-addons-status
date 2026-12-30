@@ -15,13 +15,18 @@ Each rule reads the status database through `scripts/history.py` (next to this f
 - **Fine again**: only the latest check failed. Listed, no sub-issue.
 - **Checker suspect**: the failing condition or its detail rows match a known false-alarm shape: HTTP 429 or `Retry-After`, a setup or subscription notice in any language, a catalog addon with empty streams, an answer that differs by region, a cycle overrun.
 
+## Earlier issues
+
+An addon's **earlier issues** are the issues and PRs that `scripts/audit_issue.py past <uuid>:<slug>:<host>` lists: those whose title or body names its uuid, its listing link or its manifest host (from `manifestUrl`, without port).
+A hit found by the addon's name alone, such as from `gh search issues` or `gh pr list`, is a lead: another listing can share the name, as Israel TV did in #168, so it joins the `Earlier:` line or the guard only once `past` lists it too.
+
 ## Guard
 
 The guard keeps a working addon out of any archive or suspend list; Pinoy Movies was archived by mistake in #89 because it skipped this.
 Run it when proposing a list and again right before moderating.
 An addon fails the guard, and goes to a sub-issue instead, when any of these hold:
 
-- An issue or PR names it, found by name with `gh search issues --repo stremio-community/stremio-addons-status "<name>"` and by uuid and slug with `scripts/audit_issue.py past <uuid>:<slug>` (GitHub's search doesn't match uuids), or `worker/src/overrides.ts` holds its uuid: someone already decided something about it.
+- It has an earlier issue, or `worker/src/overrides.ts` holds its uuid: someone already decided something about it.
 - Its catalogs or meta work and only its streams are empty.
 - It has never passed a check since the worker's history began (`all_ok` is 0 in `history.py`): that pattern is likelier a checker regression than an outage.
 
@@ -74,7 +79,7 @@ Part of #<audit>. Seen on <date>.
 <the addon's state that closes this issue>
 ```
 
-A sub-issue for an addon with closed issues in `scripts/audit_issue.py past` starts its Evidence with `Earlier: #<n> (<its ending>), #<m> (...).`, oldest first, from this audit or any earlier one, so its investigator starts from those verdicts.
+A sub-issue for an addon with closed earlier issues starts its Evidence with `Earlier: #<n> (<its ending>), #<m> (...).`, oldest first, from this audit or any earlier one, so its investigator starts from those verdicts.
 
 ## Closing comments
 

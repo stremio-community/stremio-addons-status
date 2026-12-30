@@ -4,8 +4,9 @@
   audit_issue.py find                                   open audit's number, or nothing
   audit_issue.py create --title T --body-file F         create the audit (label `audit`, created if missing); prints its number
   audit_issue.py listed N                               JSON: audit N's open sub-issues by addon uuid, and the listing slugs in its body
-  audit_issue.py past UUID[:SLUG]...                    JSON: every issue and PR naming each addon, by uuid or listing link,
-                                                        with its state and, for a closed issue, its closing comment's first line
+  audit_issue.py past UUID[:SLUG[:HOST]]...             JSON: every issue and PR naming each addon by uuid, listing link or
+                                                        manifest host (without port), with its state and, for a closed issue,
+                                                        its closing comment's first line
   audit_issue.py sub N --key K --title T --label L --body-file F
                                                         create a sub-issue of N and link it, or print the open one holding K
                                                         (K: the addon's uuid, or for a checker issue its title)
@@ -73,6 +74,13 @@ def cmd_listed(a: argparse.Namespace) -> None:
     }, indent=1))
 
 
+def names_addon(text: str, uuid: str, slug: str, host: str) -> bool:
+    if uuid in text or (slug and slug in SLUG.findall(text)):
+        return True
+    # Bounded so that host `a.example.com` misses `b.a.example.com` and `a.example.community`.
+    return bool(host) and re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-]|\.\w)", text, re.IGNORECASE) is not None
+
+
 def cmd_past(a: argparse.Namespace) -> None:
     # GitHub's search doesn't match uuids, so read every body and match here.
     fields = "number,title,body,state,url"
@@ -81,11 +89,10 @@ def cmd_past(a: argparse.Namespace) -> None:
     endings: dict[int, str] = {}
     out = {}
     for arg in a.addons:
-        uuid, _, slug = arg.partition(":")
+        uuid, slug, host = (arg.split(":", 2) + ["", ""])[:3]
         hits = []
         for i in items:
-            text = f"{i['title']}\n{i['body'] or ''}"
-            if uuid in text or (slug and slug in SLUG.findall(text)):
+            if names_addon(f"{i['title']}\n{i['body'] or ''}", uuid, slug, host):
                 hit = {"number": i["number"], "kind": "pr" if i.get("pr") else "issue", "title": i["title"], "state": i["state"], "url": i["url"]}
                 if not i.get("pr") and i["state"] == "CLOSED":
                     if i["number"] not in endings:
@@ -135,7 +142,7 @@ def main() -> None:
     l.add_argument("parent", type=int)
     l.set_defaults(f=cmd_listed)
     past = sp.add_parser("past")
-    past.add_argument("addons", nargs="+", metavar="UUID[:SLUG]")
+    past.add_argument("addons", nargs="+", metavar="UUID[:SLUG[:HOST]]")
     past.set_defaults(f=cmd_past)
     s = sp.add_parser("sub")
     s.add_argument("parent", type=int)
