@@ -238,7 +238,8 @@ export function buildConditions(
   const conditions = [
     condition(
       `manifest: ${live ? "reachable" : (livenessError ?? "unreachable")}`,
-      live,
+      // A manifest a rate limiter kept from being checked doesn't fail an UP verdict.
+      live || r.success,
       manifestDetails,
     ),
   ];
