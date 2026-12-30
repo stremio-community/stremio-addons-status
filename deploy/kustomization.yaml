@@ -23,4 +23,4 @@ images:
   # Flux commits each new tag to the marked line.
   - name: worker
     newName: ghcr.io/stremio-community/stremio-addons-status
-    newTag: main-1798648100-7bca310 # {"$imagepolicy": "flux-system:stremio-addons-status:tag"}
+    newTag: main-1798648229-4493e59 # {"$imagepolicy": "flux-system:stremio-addons-status:tag"}
