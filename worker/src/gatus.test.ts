@@ -16,13 +16,17 @@ function verdict(detail: Omit<ProbeResult["detail"], "manifestDetails">): ProbeR
   return { success: true, durationMs: 1, message: "", detail: { manifestDetails: [], ...detail } };
 }
 
+function downVerdict(detail: Omit<ProbeResult["detail"], "manifestDetails">): ProbeResult {
+  return { ...verdict(detail), success: false };
+}
+
 const BASE = "https://aio.example.org/u/secret-api-key";
 
 describe("buildConditions", () => {
   it("reports why the manifest was unreachable", () => {
     expect(
       buildConditions(
-        verdict({
+        downVerdict({
           live: false,
           livenessError: "unreachable (HTTP 502)",
           mode: "content",
@@ -35,14 +39,14 @@ describe("buildConditions", () => {
 
   it("still reports an unreachable manifest without a reason", () => {
     expect(
-      buildConditions(verdict({ live: false, mode: "content", perResource: [] }), BASE),
+      buildConditions(downVerdict({ live: false, mode: "content", perResource: [] }), BASE),
     ).toEqual([{ condition: "manifest: unreachable", success: false }]);
   });
 
   it("names a manifest that isn't a Stremio manifest as such", () => {
     expect(
       buildConditions(
-        verdict({
+        downVerdict({
           live: false,
           livenessError: "not a Stremio manifest (missing id, version, name, resources, types)",
           mode: "content",
@@ -55,6 +59,24 @@ describe("buildConditions", () => {
         condition: "manifest: not a Stremio manifest (missing id, version, name, resources, types)",
         success: false,
       },
+    ]);
+  });
+
+  it("passes a manifest a rate limiter kept from being checked when the verdict is UP", () => {
+    expect(
+      buildConditions(
+        verdict({
+          live: false,
+          livenessError: "not checked (rate limited)",
+          mode: "liveness-only",
+          skipReason: "rate limited",
+          perResource: [],
+        }),
+        BASE,
+      ),
+    ).toEqual([
+      { condition: "manifest: not checked (rate limited)", success: true },
+      { condition: "content: not deep-checked (rate limited)", success: true },
     ]);
   });
 

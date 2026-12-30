@@ -470,13 +470,50 @@ export function describeRequestError(e: unknown): Failure {
   return { summary: timedOut ? "timed out" : "unreachable", reason: errMsg(e) };
 }
 
+/**
+ * Cloudflare's error 1027: a Worker on the free plan spent its daily request limit, so it answers everyone with HTTP 429 until midnight UTC.
+ * Browsers get an HTML page titled after it; the worker's JSON `Accept` gets a plain `error code: 1027`.
+ */
+function isWorkersDailyLimit({
+  status,
+  parseError,
+}: Pick<JsonResult<unknown>, "status" | "parseError">): boolean {
+  if (status !== 429 || !parseError) return false;
+  return (
+    /temporarily rate limited/i.test(parseError.title ?? "") ||
+    /\berror code:?\s*1027\b/i.test(parseError.excerpt)
+  );
+}
+
+/** A 429 from a rate limiter that may single out the worker's IPs, which says nothing about what the addon serves its users. */
+export function isRateLimited(answer: Pick<JsonResult<unknown>, "status" | "parseError">): boolean {
+  return answer.status === 429 && !isWorkersDailyLimit(answer);
+}
+
+/** The last try of every route was rate limited, so no route got past the limiter to the addon. */
+export function rateLimitedOnEveryRoute(
+  answer: Pick<JsonResult<unknown>, "status" | "parseError" | "attempts">,
+): boolean {
+  if (!isRateLimited(answer)) return false;
+  const lastPerRoute = new Map(answer.attempts.map((a) => [a.route, a]));
+  return lastPerRoute.size > 0 && [...lastPerRoute.values()].every((a) => a.status === 429);
+}
+
 /** Wording for a non-2xx answer, with the addon's own JSON error message when it sent one. */
 export function describeStatus({
   status,
   data,
-}: Pick<JsonResult<unknown>, "status" | "data">): Failure {
+  parseError,
+}: Pick<JsonResult<unknown>, "status" | "data" | "parseError">): Failure {
   const message = errorMessageOf(data);
   const said = message ? `: ${message}` : "";
+  if (isWorkersDailyLimit({ status, parseError })) {
+    return {
+      summary: "Cloudflare daily limit",
+      reason:
+        "addon responded with HTTP 429: Cloudflare error 1027, its Worker spent the daily request limit until midnight UTC",
+    };
+  }
   if (status === 429) {
     return {
       summary: "rate limited",

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { Attempt, ParseError, Route } from "./http.js";
 
 /** `url` is where redirects ended up; it defaults to the requested URL. */
 type FakeResponse = {
@@ -74,6 +75,8 @@ const {
   describeParseError,
   describeRequestError,
   describeStatus,
+  isRateLimited,
+  rateLimitedOnEveryRoute,
   retryAfterOf,
   cacheBusted,
   softBlockNote,
@@ -602,6 +605,103 @@ describe("describeStatus", () => {
       summary: "HTTP 404",
       reason: "addon responded with HTTP 404",
     });
+  });
+
+  it("names a Worker's spent Cloudflare daily request limit", async () => {
+    h.state.handler = () => ({
+      status: 429,
+      body: "error code: 1027",
+      contentType: "text/plain; charset=UTF-8",
+    });
+    const r = await getJson("http://addon/manifest.json", 1000);
+    expect(describeStatus(r)).toEqual({
+      summary: "Cloudflare daily limit",
+      reason:
+        "addon responded with HTTP 429: Cloudflare error 1027, its Worker spent the daily request limit until midnight UTC",
+    });
+  });
+});
+
+const WORKERS_DAILY_LIMIT_TEXT: ParseError = {
+  html: false,
+  contentType: "text/plain; charset=UTF-8",
+  excerpt: "error code: 1027",
+};
+const WORKERS_DAILY_LIMIT_PAGE: ParseError = {
+  html: true,
+  contentType: "text/html; charset=UTF-8",
+  title: "This website has been temporarily rate limited | watcho.workers.dev | Cloudflare",
+  excerpt: '<!doctype html> <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US">…',
+};
+const CHALLENGE_PARSED: ParseError = {
+  html: true,
+  contentType: "text/html; charset=UTF-8",
+  title: "Just a moment...",
+  excerpt: "<!DOCTYPE html>",
+};
+
+describe("isRateLimited", () => {
+  it("takes a 429 for a rate limiter, also a challenge page served with it", () => {
+    expect(isRateLimited({ status: 429 })).toBe(true);
+    expect(isRateLimited({ status: 429, parseError: CHALLENGE_PARSED })).toBe(true);
+  });
+
+  it("doesn't take a Worker's spent daily request limit for one, which turns everyone away", () => {
+    expect(isRateLimited({ status: 429, parseError: WORKERS_DAILY_LIMIT_TEXT })).toBe(false);
+    expect(isRateLimited({ status: 429, parseError: WORKERS_DAILY_LIMIT_PAGE })).toBe(false);
+  });
+
+  it("ignores other statuses", () => {
+    expect(isRateLimited({ status: 503 })).toBe(false);
+  });
+});
+
+describe("rateLimitedOnEveryRoute", () => {
+  const tried = (...attempts: Array<[Route, number | undefined]>): Attempt[] =>
+    attempts.map(([route, status]) =>
+      status === undefined
+        ? { route, error: "timed out after 15000ms", timedOut: true, durationMs: 15000 }
+        : { route, status, durationMs: 1 },
+    );
+
+  it("holds when every route's last try was rate limited", () => {
+    expect(
+      rateLimitedOnEveryRoute({
+        status: 429,
+        attempts: tried(["WARP", 429], ["WARP", 429], ["direct", 429]),
+      }),
+    ).toBe(true);
+  });
+
+  it("holds when a route's earlier try failed but its retry was rate limited", () => {
+    expect(
+      rateLimitedOnEveryRoute({
+        status: 429,
+        attempts: tried(["WARP", undefined], ["direct", 429], ["WARP", 429]),
+      }),
+    ).toBe(true);
+  });
+
+  it("fails when another route failed or answered otherwise", () => {
+    expect(
+      rateLimitedOnEveryRoute({
+        status: 429,
+        attempts: tried(["WARP", 429], ["direct", undefined], ["direct", undefined]),
+      }),
+    ).toBe(false);
+    expect(
+      rateLimitedOnEveryRoute({ status: 429, attempts: tried(["WARP", 503], ["direct", 429]) }),
+    ).toBe(false);
+  });
+
+  it("fails for a Worker's spent daily request limit", () => {
+    expect(
+      rateLimitedOnEveryRoute({
+        status: 429,
+        parseError: WORKERS_DAILY_LIMIT_TEXT,
+        attempts: tried(["WARP", 429], ["direct", 429]),
+      }),
+    ).toBe(false);
   });
 });
 

@@ -81,7 +81,8 @@ vi.mock("./idsources.js", () => ({
 }));
 
 // Import after mocks are registered.
-const { probe, forgetRememberedTargets } = await import("./probe.js");
+const { probe, forgetRememberedTargets, forgetManifestRateLimits, MANIFEST_RATE_LIMIT_GRACE_MS } =
+  await import("./probe.js");
 const { OVERRIDES } = await import("./overrides.js");
 const { RequestFailedError } = await import("./http.js");
 const overrides = OVERRIDES as Record<string, import("./overrides.js").AddonOverride>;
@@ -152,6 +153,7 @@ beforeEach(() => {
   idsourcesMock.hasSourceFor = () => false;
   idsourcesMock.candidatesFor = async () => [];
   forgetRememberedTargets();
+  forgetManifestRateLimits();
   requestOptions.clear();
 });
 
@@ -3691,7 +3693,80 @@ describe("probe transport", () => {
     });
   });
 
-  it("reports a manifest rate limited on every try as rate limited (Torrentio instance)", async () => {
+  const RATE_LIMITED_MANIFEST: RouteResult = {
+    status: 429,
+    data: undefined,
+    attempts: [
+      attempt("WARP", 429),
+      attempt("WARP", 429),
+      attempt("direct", 429),
+      attempt("direct", 429),
+    ],
+  };
+  const T0 = Date.parse("2026-12-30T10:00:00Z");
+  const probeAt = async (m: NormalizedAddon, at: number) => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(at);
+    try {
+      return await probe(m);
+    } finally {
+      now.mockRestore();
+    }
+  };
+
+  it("leaves a manifest rate limited on every route unchecked, not DOWN (Torrentio instance)", async () => {
+    const m = scraperAddon();
+    router = routes([["/manifest.json", RATE_LIMITED_MANIFEST]]);
+    const r = await probeAt(m, T0);
+    expect(r.success).toBe(true);
+    expect(r.detail.mode).toBe("liveness-only");
+    expect(r.detail.skipReason).toBe("rate limited");
+    expect(r.detail.live).toBe(false);
+    expect(r.detail.livenessError).toBe("not checked (rate limited)");
+    expect(r.detail.manifestDetails).toContainEqual({
+      label: "Reason",
+      value: "addon responded with HTTP 429 (rate limited)",
+    });
+    expect(r.detail.manifestDetails).toContainEqual({
+      label: "Note",
+      value: "rate limited on every route since 2026-12-30T10:00:00.000Z",
+    });
+  });
+
+  it("is DOWN once the manifest stays rate limited on every route past the grace", async () => {
+    const m = scraperAddon();
+    router = routes([["/manifest.json", RATE_LIMITED_MANIFEST]]);
+    await probeAt(m, T0);
+    expect((await probeAt(m, T0 + MANIFEST_RATE_LIMIT_GRACE_MS - 1)).success).toBe(true);
+    const r = await probeAt(m, T0 + MANIFEST_RATE_LIMIT_GRACE_MS);
+    expect(r.success).toBe(false);
+    expect(r.detail.livenessError).toBe("unreachable (rate limited for over 1h)");
+    expect(r.detail.manifestDetails).toContainEqual({
+      label: "Note",
+      value: "rate limited on every route since 2026-12-30T10:00:00.000Z",
+    });
+  });
+
+  it("restarts the grace once the manifest answers anything but a rate limit", async () => {
+    const m = scraperAddon();
+    router = routes([["/manifest.json", RATE_LIMITED_MANIFEST]]);
+    await probeAt(m, T0);
+    router = routes([["/manifest.json", { status: 502, data: undefined }]]);
+    await probeAt(m, T0 + MANIFEST_RATE_LIMIT_GRACE_MS / 2);
+    router = routes([["/manifest.json", RATE_LIMITED_MANIFEST]]);
+    const r = await probeAt(m, T0 + MANIFEST_RATE_LIMIT_GRACE_MS);
+    expect(r.success).toBe(true);
+    expect(r.detail.livenessError).toBe("not checked (rate limited)");
+  });
+
+  it("keeps the grace per addon", async () => {
+    const m = scraperAddon();
+    const other = { ...scraperAddon(), uuid: "other" };
+    router = routes([["/manifest.json", RATE_LIMITED_MANIFEST]]);
+    await probeAt(m, T0);
+    expect((await probeAt(other, T0 + MANIFEST_RATE_LIMIT_GRACE_MS)).success).toBe(true);
+  });
+
+  it("is DOWN when only some routes are rate limited and the rest fail (MediaFusion instance)", async () => {
     const m = scraperAddon();
     router = routes([
       [
@@ -3701,9 +3776,18 @@ describe("probe transport", () => {
           data: undefined,
           attempts: [
             attempt("WARP", 429),
-            attempt("WARP", 429),
-            attempt("direct", 429),
-            attempt("direct", 429),
+            {
+              route: "direct",
+              error: "timed out after 15000ms",
+              timedOut: true,
+              durationMs: 15000,
+            },
+            {
+              route: "direct",
+              error: "timed out after 15000ms",
+              timedOut: true,
+              durationMs: 15000,
+            },
           ],
         },
       ],
@@ -3711,10 +3795,43 @@ describe("probe transport", () => {
     const r = await probe(m);
     expect(r.success).toBe(false);
     expect(r.detail.livenessError).toBe("unreachable (rate limited)");
-    expect(r.detail.manifestDetails).toContainEqual({
-      label: "Reason",
-      value: "addon responded with HTTP 429 (rate limited)",
-    });
+  });
+
+  it("is DOWN at once when a Worker spent its Cloudflare daily request limit (WATCHO)", async () => {
+    const m = scraperAddon();
+    router = routes([
+      [
+        "/manifest.json",
+        {
+          status: 429,
+          data: undefined,
+          parseError: { html: false, contentType: "text/plain", excerpt: "error code: 1027" },
+          attempts: [attempt("WARP", 429), attempt("direct", 429)],
+        },
+      ],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(r.detail.livenessError).toBe("unreachable (Cloudflare daily limit)");
+  });
+
+  it("doesn't stop at a stream request whose Worker spent its Cloudflare daily request limit", async () => {
+    const m = scraperAddon();
+    borrowMovie();
+    router = routes([
+      ["/manifest.json", manifestOk(m.manifest)],
+      [
+        "/stream/",
+        {
+          status: 429,
+          data: undefined,
+          parseError: { html: false, contentType: "text/plain", excerpt: "error code: 1027" },
+        },
+      ],
+    ]);
+    const r = await probe(m);
+    expect(r.success).toBe(false);
+    expect(r.detail.skipReason).toBeUndefined();
   });
 
   it("reports a manifest that timed out on every try as timed out, listing each try (AIO Substitle)", async () => {

@@ -9,6 +9,8 @@ import {
   describeRequestError,
   describeStatus,
   getJson,
+  isRateLimited,
+  rateLimitedOnEveryRoute,
   softBlockNote,
   type Attempt,
   type Failure,
@@ -596,7 +598,7 @@ function judgeStreamFetch(
   }
   if (!isOkStatus(f.answer.status)) {
     const { summary, reason } = describeStatus(f.answer);
-    const rateLimited = f.answer.status === 429;
+    const rateLimited = isRateLimited(f.answer);
     return { ...failed, summary, details: rows(reason), ...(rateLimited ? { rateLimited } : {}) };
   }
   if (f.parseError) {
@@ -1214,7 +1216,7 @@ async function tryCandidates(
     const f = await fetchStream(ctx, target);
     p.fetches.push(f);
     if (f.status === undefined) ctx.unanswered++;
-    if (f.status === 429) ctx.rateLimited = true;
+    if (f.answer && isRateLimited(f.answer)) ctx.rateLimited = true;
     if (f.attempts.some((a) => a.timedOut)) ctx.streamTimedOut = true;
     let check = judgeStreamFetch(f, NO_REPEATS, ctx.configurable);
     if (check.outcome === "content" || check.outcome === "links") {
@@ -1480,6 +1482,19 @@ async function originBehindStaleCopy(base: string, path: string): Promise<Origin
   }
 }
 
+/**
+ * How long a manifest may stay rate limited on every route before the addon is DOWN.
+ * A limiter aimed at bursts lets a client asking every few minutes through well within it, so a longer one turns away the addon's users too.
+ */
+export const MANIFEST_RATE_LIMIT_GRACE_MS = 60 * 60_000;
+
+/** When each addon's manifest started answering rate limited on every route, kept in memory only: a restart restarts the grace. */
+const manifestRateLimitedSince = new Map<string, number>();
+
+export function forgetManifestRateLimits(): void {
+  manifestRateLimitedSince.clear();
+}
+
 /** Two-tier probe: liveness floor (manifest) + content depth (resources). */
 export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
   const start = Date.now();
@@ -1508,6 +1523,31 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
     );
   const unreachable = (reason: string, attempts: Attempt[], parseError?: ParseError) =>
     failed(`unreachable (${reason})`, reason, attempts, parseError);
+  const rateLimited = (answer: JsonResult<unknown>): ProbeResult => {
+    const now = Date.now();
+    const since = manifestRateLimitedSince.get(addon.uuid) ?? now;
+    manifestRateLimitedSince.set(addon.uuid, since);
+    const { reason } = describeStatus(answer);
+    const rows = requestRows(manifestPath, answer.attempts, {
+      reason,
+      parseError: answer.parseError,
+      note: `rate limited on every route since ${new Date(since).toISOString()}`,
+    });
+    if (now - since >= MANIFEST_RATE_LIMIT_GRACE_MS) {
+      log.debug({ step: "manifest", since }, "manifest rate limited past the grace → DOWN");
+      const verdict = "unreachable (rate limited for over 1h)";
+      return manifestDown(verdict, `manifest ${verdict}`, rows);
+    }
+    log.debug({ step: "manifest", since }, "manifest rate limited → not checked");
+    return result(true, "manifest not checked (rate limited)", start, {
+      live: false,
+      livenessError: "not checked (rate limited)",
+      manifestDetails: rows,
+      mode: "liveness-only",
+      skipReason: "rate limited",
+      perResource,
+    });
+  };
   let live: Manifest;
   let manifestDetails: DetailRow[];
   let manifestAttempts: Attempt[];
@@ -1516,6 +1556,8 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
       retry: true,
       headers: STREMIO_WEB_HEADERS,
     });
+    if (rateLimitedOnEveryRoute(answer)) return rateLimited(answer);
+    manifestRateLimitedSince.delete(addon.uuid);
     const { status, data, parseError, attempts } = answer;
     if (!isOkStatus(status)) {
       log.debug({ step: "manifest", status }, "manifest unreachable → DOWN");
@@ -1562,6 +1604,7 @@ export async function probe(addon: NormalizedAddon): Promise<ProbeResult> {
       manifestDetails.push({ label: "Note", value: "probed with a public test config" });
     }
   } catch (e) {
+    manifestRateLimitedSince.delete(addon.uuid);
     log.debug({ step: "manifest", err: errMsg(e) }, "manifest fetch threw → DOWN");
     const { summary, reason } = describeRequestError(e);
     return summary === "timed out"
