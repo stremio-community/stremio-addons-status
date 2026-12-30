@@ -6,6 +6,8 @@ export const config = {
   // Empty = Discord disabled: the worker omits the alert block from generated endpoints entirely.
   discordWebhookUrl: process.env.DISCORD_WEBHOOK_URL || "",
   endpointsConfigPath: process.env.ENDPOINTS_CONFIG_PATH || "/config/10-endpoints.yaml",
+  // Empty = no metrics server.
+  metricsPort: parseNumber(process.env.METRICS_PORT, 0),
 
   probeInterval: parseDuration(process.env.PROBE_INTERVAL, 5 * 60_000),
   listRefresh: parseDuration(process.env.LIST_REFRESH, 60 * 60_000),

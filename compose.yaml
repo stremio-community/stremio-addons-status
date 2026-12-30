@@ -78,6 +78,7 @@ services:
       PROBE_INTERVAL: ${PROBE_INTERVAL}
       LIST_REFRESH: ${LIST_REFRESH}
       CONCURRENCY: ${CONCURRENCY}
+      LOG_LEVEL: ${LOG_LEVEL}
       ENDPOINTS_CONFIG_PATH: /config/10-endpoints.yaml
     volumes:
       # Worker writes 10-endpoints.yaml into the same host dir Gatus reads.

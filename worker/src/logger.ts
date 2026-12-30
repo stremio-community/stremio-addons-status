@@ -1,20 +1,36 @@
-import pino from "pino";
-import pretty from "pino-pretty";
+import pino, { type LoggerOptions } from "pino";
+
+const nodeEnv = process.env.NODE_ENV;
+const development = nodeEnv !== "production" && nodeEnv !== "test";
+
+const defaultLevel = nodeEnv === "production" ? "info" : nodeEnv === "test" ? "silent" : "debug";
+const options: LoggerOptions = { level: process.env.LOG_LEVEL || defaultLevel };
 
 /**
  * Central pino logger.
- * Always renders through pino-pretty regardless of environment (deliberate project choice for now).
- * Level comes from LOG_LEVEL, defaulting to `debug` so the per-addon probe step trace is visible out of the box.
+ * Outside development it writes one JSON object per line, which the cluster ships to Loki with `level` as a string, so `| json | addon="..."` filters a probe's trace.
+ * LOG_LEVEL=debug adds every probe step to it.
  */
 export const logger = pino(
-  { level: process.env.LOG_LEVEL || "debug" },
-  pretty({
-    colorize: true,
-    translateTime: "SYS:standard",
-    // `addon` is surfaced as a prefix via messageFormat, so drop it (and process noise) from the trailing object.
-    ignore: "pid,hostname,addon",
-    messageFormat: "{if addon}[{addon}] {end}{msg}",
-  }),
+  development
+    ? {
+        ...options,
+        // Resolved by name at runtime, so the production image, which installs no dev dependencies, never loads it.
+        transport: {
+          target: "pino-pretty",
+          options: {
+            colorize: true,
+            translateTime: "SYS:standard",
+            ignore: "pid,hostname,addon",
+            messageFormat: "{if addon}[{addon}] {end}{msg}",
+          },
+        },
+      }
+    : {
+        ...options,
+        timestamp: pino.stdTimeFunctions.isoTime,
+        formatters: { level: (label) => ({ level: label }) },
+      },
 );
 
 export type Logger = typeof logger;

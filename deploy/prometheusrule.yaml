@@ -1,0 +1,40 @@
+---
+# Posted to the cluster's Discord alerts channel.
+# Loki's `{namespace="stremio-addons-status", container="worker"} | json | level=~"error|fatal"` shows what's behind each.
+# A pod that's down or can't be scraped is already covered by the cluster's KubePodCrashLooping and TargetDown.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: stremio-addons-status
+spec:
+  groups:
+    - name: stremio-addons-status
+      rules:
+        # A cycle starts every PROBE_INTERVAL (5m), so this is about six missed in a row: the status page shows stale verdicts.
+        - alert: StremioAddonsStatusCyclesStalled
+          expr: time() - max by (namespace) (stremio_addons_status_cycle_last_completed_timestamp_seconds{namespace="stremio-addons-status"}) > 1800
+          labels:
+            severity: warning
+          annotations:
+            summary: The status worker hasn't completed a probe cycle in 30 minutes.
+            description: The last one completed {{ $value | humanizeDuration }} ago; a worker without an addon list never starts one, so check for "initial list refresh failed" too.
+        - alert: StremioAddonsStatusPushesFailing
+          expr: |
+            sum by (namespace) (rate(stremio_addons_status_gatus_pushes_total{namespace="stremio-addons-status",outcome="failed"}[10m]))
+              /
+            sum by (namespace) (rate(stremio_addons_status_gatus_pushes_total{namespace="stremio-addons-status"}[10m]))
+              > 0.5
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Over half of the worker's verdicts haven't reached Gatus for 15 minutes.
+            description: '{{ $value | humanizePercentage }} of pushes fail; the "push failed" and "push error" lines in Loki say why.'
+        # LIST_REFRESH is 1h; the worker keeps probing its last list meanwhile, but new and removed addons don't show.
+        - alert: StremioAddonsStatusListStale
+          expr: time() - max by (namespace) (stremio_addons_status_list_last_refreshed_timestamp_seconds{namespace="stremio-addons-status"}) > 3 * 3600
+          labels:
+            severity: warning
+          annotations:
+            summary: The status worker hasn't fetched the addon list from the hub in 3 hours.
+            description: The last fetch was {{ $value | humanizeDuration }} ago; the "list refresh error" lines in Loki say why.
