@@ -83,8 +83,9 @@ spec:
               value: /config/10-endpoints.yaml
             - name: PROXY_URL
               value: socks5://warp.warp.svc.cluster.local:1080
+            # Reads the hub over the cluster network, since Cloudflare caches the public API for a day.
             - name: API_BASE
-              value: https://stremio-addons.net/api/v0
+              value: http://app.stremio-addons-hub.svc.cluster.local/api/v0
             - name: PROBE_INTERVAL
               value: 5m
             - name: LIST_REFRESH
