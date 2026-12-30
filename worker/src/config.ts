@@ -11,7 +11,7 @@ export const config = {
 
   probeInterval: parseDuration(process.env.PROBE_INTERVAL, 5 * 60_000),
   listRefresh: parseDuration(process.env.LIST_REFRESH, 60 * 60_000),
-  concurrency: parseNumber(process.env.CONCURRENCY, 8),
+  concurrency: parseNumber(process.env.CONCURRENCY, 10),
 
   timeouts: {
     manifest: parseNumber(process.env.MANIFEST_TIMEOUT, 15_000),

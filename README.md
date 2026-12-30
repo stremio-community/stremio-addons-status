@@ -56,7 +56,7 @@ All settings live in `.env`; `.env.example` documents each one.
 | `PROXY_URL`                                         | `socks5://warp:1080`                | Proxy the worker tries first. Empty probes directly.                                                  |
 | `PROBE_INTERVAL`                                    | `5m`                                | Time between probe cycles, aligned to whole multiples in UTC.                                         |
 | `LIST_REFRESH`                                      | `1h`                                | How often the addon list is refetched.                                                                |
-| `CONCURRENCY`                                       | `8`                                 | Addons probed in parallel.                                                                            |
+| `CONCURRENCY`                                       | `10`                                | Addons probed in parallel.                                                                            |
 | `DISCORD_WEBHOOK_URL`                               |                                     | Channel webhook for down and recovery alerts. Empty disables alerts.                                  |
 
 After changing `.env`, apply it with `docker compose up -d`.
