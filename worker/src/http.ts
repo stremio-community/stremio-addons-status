@@ -56,6 +56,8 @@ export interface JsonResult<T> {
   softBlockedOn?: Route;
   /** The answer's `Access-Control-Allow-Origin`, unset when it sent none. */
   allowOrigin?: string;
+  /** Set when a CDN served its expired copy because it couldn't reach the origin, so the answer says nothing about the origin. */
+  stale?: true;
 }
 
 /** Thrown when every attempted route failed at the transport level, so callers can still report what was tried. */
@@ -187,6 +189,7 @@ async function fetchJson<T>(
     redirect,
     ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     ...(allowOrigin !== null ? { allowOrigin } : {}),
+    ...(isStaleCopy(res.headers) ? { stale: true as const } : {}),
   };
   let text: string;
   if (maxBytes === undefined) {
@@ -211,6 +214,23 @@ async function fetchJson<T>(
     const parseError = parseErrorOf(text, res.headers.get("content-type"));
     return { status: res.status, data: undefined, parseError, ...extra };
   }
+}
+
+/**
+ * Cloudflare's `cf-cache-status` and nginx's `x-cache-status` say `STALE` for an expired copy served because the origin failed to answer.
+ * Vercel's `x-vercel-cache: STALE` is a copy served while a fresh one is fetched in the background, like Cloudflare's `UPDATING`, so it doesn't count.
+ */
+function isStaleCopy(headers: Headers): boolean {
+  return ["cf-cache-status", "x-cache-status"].some(
+    (name) => headers.get(name)?.trim().toUpperCase() === "STALE",
+  );
+}
+
+/** The URL with a query parameter no cache has seen, so a CDN keyed on the full URL has to ask the origin. */
+export function cacheBusted(url: string, now = Date.now()): string {
+  const u = new URL(url);
+  u.searchParams.set("nocache", String(now));
+  return u.href;
 }
 
 /** `Retry-After` as a delay in milliseconds, from either delta-seconds or an HTTP-date. */
