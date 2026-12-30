@@ -56,6 +56,7 @@ const {
   checkUrl,
   describeUrlChecks,
   followLink,
+  forgetDeadUrls,
   isProtectedUrl,
   judgeResponse,
   negativeControlId,
@@ -67,6 +68,7 @@ beforeEach(() => {
   h.state.missingHosts = new Set();
   h.state.lookups = [];
   h.state.requests = [];
+  forgetDeadUrls();
 });
 
 const MP4 = new Uint8Array([0, 0, 0, 0x20, ...[..."ftypisom"].map((c) => c.charCodeAt(0))]);
@@ -319,13 +321,65 @@ describe("checkUrl", () => {
     });
 
     h.state.handler = () => Object.assign(new Error("aborted"), { name: "TimeoutError" });
-    expect(await plain("https://cdn.test/a.mp4")).toMatchObject({
+    expect(await plain("https://cdn.test/b.mp4")).toMatchObject({
       verdict: "unverifiable",
       outcome: "timed out",
     });
     // A timeout can't make the URL dead, so the other route isn't asked.
-    expect(h.state.requests.at(-1)?.route).toBe("WARP");
-    expect(h.state.requests.filter((r) => r.url === "https://cdn.test/a.mp4")).toHaveLength(3);
+    expect(h.state.requests.filter((r) => r.url === "https://cdn.test/b.mp4")).toEqual([
+      expect.objectContaining({ route: "WARP" }),
+    ]);
+  });
+
+  describe("a URL found dead earlier", () => {
+    const DARK = "https://archive.org/download/item/s01e01.mp4";
+    const HOUR = 60 * 60_000;
+    const timesOut = () => Object.assign(new Error("aborted"), { name: "TimeoutError" });
+    const findDead = async () => {
+      h.state.handler = () => ({ status: 403, contentType: "text/html", body: ARCHIVE_DARK });
+      expect((await checkUrl({ url: DARK, headers: {} }, NOW)).verdict).toBe("dead");
+    };
+
+    it("stays dead when it only times out, as a slow archive.org dark item did for Ultrapelis", async () => {
+      await findDead();
+      h.state.handler = timesOut;
+      expect(await checkUrl({ url: DARK, headers: {} }, NOW + HOUR)).toEqual({
+        host: "archive.org",
+        verdict: "dead",
+        outcome: "timed out, dead earlier",
+      });
+    });
+
+    it("comes back once it answers anything but dead", async () => {
+      await findDead();
+      h.state.handler = () => ({ status: 503 });
+      expect((await checkUrl({ url: DARK, headers: {} }, NOW + HOUR)).verdict).toBe("unverifiable");
+      h.state.handler = timesOut;
+      expect((await checkUrl({ url: DARK, headers: {} }, NOW + HOUR)).verdict).toBe("unverifiable");
+    });
+
+    it("isn't made dead by an answer that may be ours alone, beside a timeout", async () => {
+      await findDead();
+      h.state.handler = (_url, route) =>
+        route === "WARP" ? { status: 403, body: CLOUDFLARE_BLOCKED } : timesOut();
+      expect((await checkUrl({ url: DARK, headers: {} }, NOW + HOUR)).verdict).toBe("unverifiable");
+    });
+
+    it("is unverifiable again on a timeout once the memory expires, which timeouts don't renew", async () => {
+      await findDead();
+      h.state.handler = timesOut;
+      expect((await checkUrl({ url: DARK, headers: {} }, NOW + 5 * HOUR)).verdict).toBe("dead");
+      expect((await checkUrl({ url: DARK, headers: {} }, NOW + 6 * HOUR)).verdict).toBe(
+        "unverifiable",
+      );
+    });
+
+    it("is kept per URL, so another file on the same host isn't affected", async () => {
+      await findDead();
+      h.state.handler = timesOut;
+      const other = await checkUrl({ url: `${DARK}?v=2`, headers: {} }, NOW + HOUR);
+      expect(other.verdict).toBe("unverifiable");
+    });
   });
 });
 

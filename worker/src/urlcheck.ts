@@ -30,6 +30,9 @@ export const URLS_PER_TARGET = 2;
 const URL_TIMEOUT_MS = 10_000;
 const DNS_TIMEOUT_MS = 3_000;
 const TIMED_OUT = "timed out";
+/** How long a URL found dead stays dead when later checks only time out: long enough to span an addon's slow spells, short enough that a revived file which keeps timing out comes back. */
+const DEAD_MEMORY_MS = 6 * 60 * 60_000;
+const DEAD_MEMORY_MAX = 5_000;
 /** Error pages put their wording after a few KB of styles, as R2's does. */
 const BODY_CAP = 16 * 1024;
 const PAGE_CAP = 64 * 1024;
@@ -356,10 +359,29 @@ const VERDICT_RANK: Record<UrlVerdict, number> = {
   playable: 3,
 };
 
+/** When each URL was last found dead, oldest first. */
+const deadUrls = new Map<string, number>();
+
+export function forgetDeadUrls(): void {
+  deadUrls.clear();
+}
+
+function rememberDead(url: string, now: number): void {
+  deadUrls.delete(url);
+  deadUrls.set(url, now);
+  if (deadUrls.size > DEAD_MEMORY_MAX) deadUrls.delete(deadUrls.keys().next().value!);
+}
+
+function recentlyDead(url: string, now: number): boolean {
+  const at = deadUrls.get(url);
+  return at !== undefined && now - at < DEAD_MEMORY_MS;
+}
+
 /**
  * Check one stream URL as a player would open it: a DNS lookup, then a ranged GET with the stream's proxy headers.
  * A URL is dead only when every route says so, since either route alone may be blocked; a host missing from the local resolver still gets asked for over WARP, which resolves remotely.
  * A timeout already makes the URL unverifiable, so the other route isn't worth another wait.
+ * A timeout alone keeps a URL found dead recently dead, though: it proves nothing either way, and gone files answer slowly too (archive.org's dark items).
  */
 export async function checkUrl({ url, headers }: UrlToCheck, now = Date.now()): Promise<UrlCheck> {
   const host = URL.parse(url)?.hostname ?? "";
@@ -384,6 +406,11 @@ export async function checkUrl({ url, headers }: UrlToCheck, now = Date.now()): 
   const best = results.reduce((a, b) =>
     VERDICT_RANK[b.verdict] > VERDICT_RANK[a.verdict] ? b : a,
   );
+  if (best.verdict === "dead") rememberDead(url, now);
+  else if (!results.every((r) => r.outcome === TIMED_OUT)) deadUrls.delete(url);
+  else if (recentlyDead(url, now)) {
+    return { host, verdict: "dead", outcome: "timed out, dead earlier" };
+  }
   return { host, ...best };
 }
 
