@@ -147,6 +147,18 @@ describe("classifyStream", () => {
       "error",
     ],
     [{ url: "https://x.test/a.mp4", title: "Acces blocat" }, "error"],
+    [{ externalUrl: "https://x.test", title: "⛔ Acesso negado" }, "error"],
+    [{ externalUrl: "https://x.test", title: "ACCESO DENEGADO" }, "error"],
+    [{ externalUrl: "https://x.test", title: "Accesso negato" }, "error"],
+    [{ externalUrl: "https://x.test", title: "Acesso negado · Assine o plano" }, "error"],
+    [{ externalUrl: "https://x.test", title: "Acceso denegado · Suscríbete" }, "error"],
+    [{ externalUrl: "https://x.test", title: "Accesso negato · Configura l'addon" }, "error"],
+    [{ externalUrl: "https://x.test", title: "Assine para liberar o acesso" }, "needs-config"],
+    [{ externalUrl: "https://x.test", title: "Suscríbete para tener acceso" }, "needs-config"],
+    [
+      { externalUrl: "https://x.test", title: "Configura l'addon per accedere ai contenuti" },
+      "needs-config",
+    ],
     [
       { url: "https://x.test/a.mp4", title: "[⛔️] Non-debrid searches disabled on ElfHosted" },
       "needs-config",

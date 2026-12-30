@@ -49,7 +49,7 @@ const PLACEHOLDER_PATTERNS: ReadonlyArray<readonly [PlaceholderKind, RegExp]> = 
         String.raw`\bnew addon link\b`,
         String.raw`\b(token|key|session|manifest|license|account)s? (has )?(expired|ended)\b`,
         String.raw`\bunauthori[sz]ed\b|\bnot authori[sz]ed\b|\bno autorizad|\bnão autorizad`,
-        String.raw`\baccess denied\b|\bacces(so)? (blocat|denegado|negado)\b`,
+        String.raw`\baccess denied\b|\b(acces|acc?ess?o) (blocat|denegado|negado|negato)\b`,
         String.raw`\b(addon|service|account|access|instance|api)[ _-](is |has been )?disabled\b`,
         String.raw`\bonemogu[cć]en`,
         String.raw`\brequest failed\b|\bauth(entication)? error\b`,
