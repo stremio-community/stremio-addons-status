@@ -57,6 +57,7 @@ The point of the worker is to avoid false DOWNs. Preserve these when editing `pr
 - One `replicas: 1` pod runs Gatus and the worker; never add a replica, which would double every probe and Discord alert.
 - Flux owns the worker's tag line in `deploy/kustomization.yaml` (the `$imagepolicy` marker): it commits each new image's tag to `main`. Never write `[skip ci]` in a commit message of your own.
 - The cluster's ConfigMap is generated from `gatus/config.d/00-base.yaml`, outside `deploy/`. Render with `kubectl kustomize --load-restrictor LoadRestrictionsNone deploy`, which matches Flux.
+- `deploy/podmonitor.yaml` scrapes Gatus's `/metrics` (`metrics: true` in `00-base.yaml`), which it serves on the public status page port, and the worker's, which no Service exposes.
 - Secrets live only in `deploy/secret.sops.yaml`, encrypted to the cluster key per `.sops.yaml`; never commit a plaintext secret or a real Discord webhook.
 - Containers run as UID 1000 with a read-only root filesystem: anything that writes files needs a volume, like the shared `/config` PVC.
 - `/config` must persist across restarts: Gatus deletes the history of every endpoint missing from the configuration it starts with, so an empty `/config` at startup wipes every addon's history.
@@ -70,7 +71,9 @@ The point of the worker is to avoid false DOWNs. Preserve these when editing `pr
 ## Conventions
 
 - Conventional commits without scopes: `feat: ...`, not `feat(worker): ...`.
-- Log through pino (`logger.ts`).
+- Log through pino (`logger.ts`), with context as fields rather than in the message, such as the `addon` its child loggers add; production writes JSON lines that the cluster ships to Loki, at `LOG_LEVEL=info` (`deploy/deployment.yaml`).
+- Worker metrics live in `metrics.ts` (prom-client), served on `METRICS_PORT`; never use addon ids, slugs or URLs as label values, since Gatus's own metrics already carry one series per endpoint key.
+  Alerts on them live in `deploy/prometheusrule.yaml`, so renaming a metric in `metrics.ts` silently disables its alert.
 - `gatus/config.d/00-base.yaml` is shared by Compose and production, so environment-specific values such as the Postgres host and SSL mode (`POSTGRES_HOST`, `POSTGRES_SSLMODE`) come from Gatus's environment, never hardcoded.
 - stremio-addons.net API docs: https://docs.stremio-addons.net/developers/api
 - When a change alters anything above, update this file in the same change.

@@ -7,6 +7,13 @@ import { ProbeSchedule } from "./schedule.js";
 import { ProbeRounds, everySlot } from "./rounds.js";
 import { errMsg, sleep } from "./utils.js";
 import { logger } from "./logger.js";
+import {
+  recordCycle,
+  recordListRefresh,
+  recordProbe,
+  recordPush,
+  startMetricsServer,
+} from "./metrics.js";
 import type { ProbeResult } from "./types.js";
 
 let endpoints: EndpointDescriptor[] = [];
@@ -17,6 +24,7 @@ async function refreshList(): Promise<void> {
   const addons = await fetchAllAddons();
   endpoints = buildEndpoints(addons);
   const wrote = await writeConfig(endpoints);
+  recordListRefresh(endpoints.length);
   logger.info(
     { addons: addons.length, endpoints: endpoints.length },
     wrote ? "list refreshed; wrote endpoints config" : "list refreshed; endpoints unchanged",
@@ -52,7 +60,9 @@ async function runCycle(): Promise<void> {
         },
       };
     }
-    schedule.record(ep.key, Date.now() - probeStarted);
+    const probeMs = Date.now() - probeStarted;
+    schedule.record(ep.key, probeMs);
+    recordProbe(r.success, r.detail.mode, probeMs);
     if (r.success) up++;
     else down++;
 
@@ -72,6 +82,7 @@ async function runCycle(): Promise<void> {
 
     try {
       const status = await pushResult(ep, r);
+      recordPush(status < 400);
       if (status >= 400) {
         pushErrors++;
         log.error({ key: ep.key, status }, "push failed");
@@ -79,11 +90,14 @@ async function runCycle(): Promise<void> {
         log.debug({ key: ep.key, status }, "pushed verdict to Gatus");
       }
     } catch (e) {
+      recordPush(false);
       pushErrors++;
       log.error({ key: ep.key, err: errMsg(e) }, "push error");
     }
   });
 
+  const durationMs = Date.now() - started;
+  recordCycle(durationMs, stillPending.length);
   logger.info(
     {
       checked: up + down,
@@ -91,7 +105,7 @@ async function runCycle(): Promise<void> {
       down,
       pushErrors,
       stillPending: stillPending.map((ep) => ep.addon.slug),
-      durationMs: Date.now() - started,
+      durationMs,
     },
     "cycle complete",
   );
@@ -128,6 +142,7 @@ async function main(): Promise<void> {
     },
     "starting worker",
   );
+  if (config.metricsPort) startMetricsServer(config.metricsPort);
 
   // Retry initial list load until the API is reachable.
   for (;;) {

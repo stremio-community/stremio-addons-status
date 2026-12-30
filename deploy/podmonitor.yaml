@@ -1,0 +1,17 @@
+---
+# The cluster's Prometheus picks up every PodMonitor, whatever its namespace.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: stremio-addons-status
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stremio-addons-status
+  podMetricsEndpoints:
+    # Gatus's, one series per endpoint key and metric.
+    - port: http
+      path: /metrics
+    # The worker's.
+    - port: metrics
+      path: /metrics

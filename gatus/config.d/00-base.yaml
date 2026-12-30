@@ -5,6 +5,9 @@ storage:
   # ~24h of results at the worker's 5m PROBE_INTERVAL.
   maximum-number-of-results: 300
 
+# Serves Prometheus metrics at /metrics on the status page's port, for deploy/podmonitor.yaml; they hold only what the status page already shows.
+metrics: true
+
 ui:
   title: "Stremio Addons Status"
   header: "Stremio Addons Status"

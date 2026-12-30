@@ -92,6 +92,12 @@ spec:
               value: 1h
             - name: CONCURRENCY
               value: "8"
+            # debug adds every probe step to the log.
+            - name: LOG_LEVEL
+              value: info
+            # Scraped by podmonitor.yaml; the Service leaves it out, so the ingress never serves it.
+            - name: METRICS_PORT
+              value: "9464"
             - name: PUSH_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -102,6 +108,9 @@ spec:
                 secretKeyRef:
                   name: stremio-addons-status
                   key: DISCORD_WEBHOOK_URL
+          ports:
+            - name: metrics
+              containerPort: 9464
           volumeMounts:
             - name: config
               mountPath: /config
