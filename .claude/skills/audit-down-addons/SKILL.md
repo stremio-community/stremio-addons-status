@@ -9,7 +9,7 @@ disable-model-invocation: true
 Triage every addon the status page shows as DOWN, and record the result in the audit issue so `resolve-audit` can work through it.
 This is **triage**: gather evidence and a one-line suspected cause per addon, and leave root-causing, residential probing and fixes to `resolve-audit`'s sub-agents.
 
-Read [`reference.md`](reference.md) first: it defines dead, flapper, fine again, checker suspect, the guard, the privacy rules and the sub-issue layout this skill writes.
+Read [`reference.md`](reference.md) first: it defines dead, flapper, fine again, checker suspect, earlier issues, the guard, the privacy rules and the sub-issue layout this skill writes.
 Paths below are relative to this skill's directory.
 Keep working files in a fresh directory under `/tmp`; every script here can be rerun, and GitHub is the state.
 
@@ -36,7 +36,7 @@ From the Gatus snapshot, every endpoint whose latest result fails, joined on uui
 
 - addons with an open sub-issue in the open audit, or still waiting in its "Proposed to archive" (step 1); an addon whose sub-issue there is closed is a candidate again;
 - **fine again**: only the latest of the last 20 results failed;
-- addons an open issue outside the audit or an open PR already covers (`scripts/audit_issue.py past <uuid>:<slug>...`, and `gh pr list --state open` by name); list them with that issue or PR, no sub-issue.
+- addons with an open earlier issue outside the audit or an open earlier PR (`scripts/audit_issue.py past <uuid>:<slug>:<host>...`); list them with that issue or PR, no sub-issue.
 
 Done when every DOWN addon is either a candidate or set aside with its reason.
 
@@ -47,7 +47,7 @@ For all candidates at once:
 - History: `python3 scripts/history.py <uuid>...`.
 - Re-probe from production: `kubectl --context k8s-self-managed -n stremio-addons-status exec -i deploy/stremio-addons-status -c worker -- node --input-type=module - <uuid>... < scripts/reprobe.mjs`. It runs the worker's own probe over the same WARP and direct routes; read its JSON lines.
 - The failing condition and detail rows from the Gatus per-addon API, for any candidate whose re-probe reads differently from its stored results.
-- Earlier issues and PRs for every candidate, and how each ended: `scripts/audit_issue.py past <uuid>:<slug>...`. They feed the `Earlier:` line and the repeat rule.
+- Earlier issues (`reference.md`) for every candidate, and how each ended, from step 3's `past` output. They feed the `Earlier:` line and the repeat rule.
 - The guard from `reference.md` for every candidate that looks dead.
 
 Done when every candidate has its history, a re-probe line and, if dead-looking, a guard result.
